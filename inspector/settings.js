@@ -37,7 +37,7 @@ window.connectElgatoStreamDeckSocket = (port, inspectorId, event, _info, actionI
     select.disabled = jobs.length === 0;
     refresh.disabled = false;
     message.textContent = missing ? "割り当てたジョブが設定にありません。"
-      : jobs.length === 0 ? "config.json の jobs にジョブを追加してください。" : "";
+      : jobs.length === 0 ? "config.json の fcpPath と FastCopy の登録ジョブを確認してください。" : "";
   });
   socket.addEventListener("close", () => {
     clearTimeout(responseTimer);

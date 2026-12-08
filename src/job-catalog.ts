@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type ConfiguredJob = { id: string; key: string; label: string };
+export type ConfiguredJob = { id: string; key: string; label: string; visible?: boolean };
 
 export class JobCatalog {
   private content?: string | null;
@@ -44,7 +44,9 @@ export class JobCatalog {
     return this.entries.get(jobId);
   }
 
-  options(): { id: string; label: string }[] {
-    return Array.from(this.entries.values(), ({ id, label }) => ({ id, label }));
+  options(currentId: string): { id: string; label: string }[] {
+    return Array.from(this.entries.values())
+      .filter((job) => job.visible !== false || job.id === currentId)
+      .map(({ id, label }) => ({ id, label }));
   }
 }

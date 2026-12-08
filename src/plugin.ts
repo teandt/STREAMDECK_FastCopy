@@ -100,7 +100,7 @@ class FastCopyJobAction extends SingletonAction<KeySettings> {
     const binding = this.keys.get(action.id);
     const current = binding?.jobId ?? (await action.getSettings()).jobId ?? "";
     if (streamDeck.ui.action?.id === action.id) {
-      await streamDeck.ui.sendToPropertyInspector({ type: "jobs", jobs: this.catalog.options(), jobId: current });
+      await streamDeck.ui.sendToPropertyInspector({ type: "jobs", jobs: this.catalog.options(current), jobId: current });
     }
   }
 

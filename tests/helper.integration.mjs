@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -47,9 +47,9 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     special: { jobName: testJobPrefix + '写真 "保管"\\' },
   };
 
-  function catalog() {
+  function catalog(environment = {}) {
     const result = spawnSync(exe, ["catalog"], {
-      env: { ...process.env, LOCALAPPDATA: activeDirectory }, encoding: "utf8", windowsHide: true,
+      env: { ...process.env, LOCALAPPDATA: activeDirectory, ...environment }, encoding: "utf8", windowsHide: true,
     });
     assert.equal(result.status, 0, result.stderr);
     return new Map(JSON.parse(result.stdout).map((job) => [job.id, job]));
@@ -139,6 +139,61 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     assert.deepEqual(log.map((entry) => entry.failureKind), ["configuration", "fastcopy-exit", "interrupted", null]);
     assert.ok(log.every((entry) => !JSON.stringify(entry).includes(fcpPath)));
     assert.ok(log.every((entry) => entry.jobId === "music"));
+
+    const portable = join(activeDirectory, "portable");
+    await cp(fixtureDir, portable, { recursive: true });
+    const portableIni = join(portable, "FastCopy2.ini");
+    const portableFcp = join(portable, "fcp.exe");
+    function fixtureIni(titles) {
+      return '\uFEFF[jobhist_0]\r\ntitle="history"\r\n' + titles.map((title, index) =>
+        `[job_${index}]\r\n title = "${title}"\r\nsrc="C:\\private-fixture\\source"\r\n`).join("")
+        + '[job_10]\r\ntitle="stale numbered entry"\r\n';
+    }
+    const registeredNames = [jobs.photos.jobName, jobs.music.jobName, jobs.special.jobName];
+    await writeFile(portableIni, fixtureIni(registeredNames));
+    await writeFile(config, JSON.stringify({ fcpPath: portableFcp }));
+    const byTitle = () => new Map([...catalog().values()].map((entry) => [entry.label, entry]));
+    const discovered = byTitle();
+    assert.deepEqual([...discovered.keys()], registeredNames);
+    const automaticPhoto = discovered.get(jobs.photos.jobName);
+    assert.match(automaticPhoto.id, /^fastcopy:[a-f0-9]{64}$/);
+    assert.equal(automaticPhoto.key, photos);
+    assert.equal(automaticPhoto.visible, true);
+    assert.equal(await helper(["run", automaticPhoto.id, photos, randomUUID()]).exit, 1);
+    assert.equal((await state(photos)).exitCode, 52);
+
+    // Reordering FastCopy's sections and adding a label override must preserve existing IDs.
+    await writeFile(portableIni, fixtureIni([...registeredNames].reverse()));
+    assert.equal(byTitle().get(jobs.photos.jobName).id, automaticPhoto.id);
+    await writeFile(config, JSON.stringify({
+      fcpPath: portableFcp,
+      jobs: { ...jobs, stale: { jobName: "missing from the INI" } },
+    }));
+    const withOverrides = catalog();
+    assert.equal(withOverrides.get("music").label, "音楽");
+    assert.equal(withOverrides.get("alias").key, music);
+    assert.equal(withOverrides.get(automaticPhoto.id).visible, false);
+    assert.equal(withOverrides.get(automaticPhoto.id).label, "写真");
+    assert.equal(withOverrides.has("stale"), false);
+    assert.equal(await helper(["run", automaticPhoto.id, photos, randomUUID()]).exit, 1);
+    assert.equal((await state(photos)).exitCode, 52);
+
+    // A job removed in FastCopy won't be offered or run through a stale key selection.
+    const lastPhotoRun = (await state(photos)).runId;
+    await writeFile(portableIni, fixtureIni([jobs.music.jobName]));
+    assert.equal(catalog().has(automaticPhoto.id), false);
+    assert.equal(await helper(["run", automaticPhoto.id, photos, randomUUID()]).exit, 1);
+    assert.equal((await state(photos)).runId, lastPhotoRun);
+
+    const roaming = join(activeDirectory, "Roaming");
+    await mkdir(join(roaming, "FastCopy"), { recursive: true });
+    await writeFile(join(roaming, "FastCopy", "FastCopy2.ini"), fixtureIni([jobs.photos.jobName]));
+    for (const folder of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean)) {
+      // Reading a catalog only needs the configured path. All fixture files stay in the test directory.
+      await writeFile(config, JSON.stringify({ fcpPath: join(folder, "FastCopy discovery fixture", "fcp.exe") }));
+      const roamingCatalog = catalog({ APPDATA: roaming });
+      assert.deepEqual([...roamingCatalog.values()].map(({ label }) => label), [jobs.photos.jobName]);
+    }
   } finally {
     for (const { child, exit } of children) {
       if (child.exitCode === null && child.signalCode === null) child.kill();

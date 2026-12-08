@@ -1,15 +1,3 @@
 {
-  "fcpPath": "C:\\path\\to\\FastCopy\\fcp.exe",
-  "jobs": {
-    "music-backup": {
-      "jobName": "musicのNASバックアップ",
-      "label": "音楽",
-      "progressPattern": null
-    },
-    "photo-copy": {
-      "jobName": "写真のコピー",
-      "label": "写真",
-      "progressPattern": null
-    }
-  }
+  "fcpPath": "C:\\path\\to\\FastCopy\\fcp.exe"
 }

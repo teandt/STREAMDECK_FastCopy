@@ -12,6 +12,7 @@ await mkdir(join(plugin, "bin"), { recursive: true });
 const dotnet = spawnSync(process.env.MUSIC_NAS_DOTNET || "dotnet", [
   "publish", join(root, "helper", "MusicNasBackup.Helper.csproj"),
   "--configuration", "Release", "--no-self-contained",
+  "--artifacts-path", join(root, "artifacts", "helper-build"),
   "-p:DebugType=None", "-p:DebugSymbols=false",
   "--output", join(plugin, "bin", "helper"), "--nologo",
 ], { stdio: "inherit" });

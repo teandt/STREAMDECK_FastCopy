@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 
-test("the packaged plugin selects jobs in the inspector and updates each job's keys through the SDK", { timeout: 45_000 }, async () => {
+test("the packaged plugin discovers and reloads FastCopy jobs in the inspector through the SDK", { timeout: 45_000 }, async () => {
   const artifacts = resolve(import.meta.dirname, "..", "artifacts");
   const id = "com.musicnas.backup";
   const plugin = join(artifacts, `${id}.sdPlugin`);
@@ -16,15 +16,20 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
   const local = await mkdtemp(join(artifacts, "plugin-test-"));
   const installed = join(local, `${id}.sdPlugin`);
   await cp(plugin, installed, { recursive: true });
+  const fastCopyDirectory = join(local, "FastCopy");
+  await cp(dirname(fixture), fastCopyDirectory, { recursive: true });
   const runtime = join(local, "MusicNasBackup");
   await mkdir(runtime);
   const testJobPrefix = `Test ${randomUUID()} `;
+  const musicName = testJobPrefix + "musicのNASバックアップ";
+  const photoName = testJobPrefix + "写真 コピー";
+  const iniPath = join(fastCopyDirectory, "FastCopy2.ini");
+  await writeFile(iniPath, `[job_0]\r\ntitle="${musicName}"\r\n[job_1]\r\ntitle="${photoName}"\r\n`);
   await writeFile(join(runtime, "config.json"), JSON.stringify({
-    fcpPath: fixture,
+    fcpPath: join(fastCopyDirectory, "fcp.exe"),
     jobs: {
-      music: { jobName: testJobPrefix + "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
-      alias: { jobName: testJobPrefix + "musicのNASバックアップ", label: "音楽の予備キー" },
-      photos: { jobName: testJobPrefix + "写真 コピー", label: "写真" },
+      music: { jobName: musicName, label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+      alias: { jobName: musicName, label: "音楽の予備キー" },
     },
   }));
 
@@ -33,7 +38,7 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
   const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
-    plugin: { uuid: id, version: "1.1.1.0" },
+    plugin: { uuid: id, version: "1.2.0.0" },
     devicePixelRatio: 1,
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},
@@ -74,19 +79,21 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
     }
     const title = (key, value) => (m) => m.event === "setTitle" && m.context === key && m.payload.title === value;
     const image = (key, value) => (m) => m.event === "setImage" && m.context === key && m.payload.image === value;
-    async function selectJob(key, jobId, label) {
+    async function selectJob(key, label) {
       event("propertyInspectorDidAppear", key);
       event("sendToPlugin", key, { type: "listJobs" });
       const catalogMessage = (m) => m.event === "sendToPropertyInspector" && m.context === key && m.payload.type === "jobs";
       await waitFor(catalogMessage, "The inspector did not receive a job list");
-      assert.deepEqual(messages.find(catalogMessage).payload.jobs, [
-        { id: "music", label: "音楽" }, { id: "alias", label: "音楽の予備キー" }, { id: "photos", label: "写真" },
-      ]);
+      const options = messages.find(catalogMessage).payload.jobs;
+      assert.deepEqual(options.map((job) => job.label), ["音楽", "音楽の予備キー", photoName]);
+      const jobId = options.find((job) => job.label === label)?.id;
+      assert.ok(jobId);
       event("sendToPlugin", key, { type: "selectJob", jobId });
       await waitFor((m) => m.event === "setSettings" && m.context === key && m.payload.jobId === jobId,
         "The inspector did not save the job ID");
       await waitFor(title(key, label), "The key did not display the job label");
       event("propertyInspectorDidDisappear", key);
+      return jobId;
     }
 
     await waitFor((m) => m.event === "registerPlugin" && m.uuid === id, "Plugin did not register");
@@ -97,8 +104,19 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
     event("keyDown", "key-one");
     await waitFor(title("key-one", "失敗"), "Unassigned key did not report failure");
     await assert.rejects(readdir(join(runtime, "jobs")), { code: "ENOENT" });
-    await selectJob("key-one", "music", "音楽");
-    await selectJob("key-two", "photos", "写真");
+    assert.equal(await selectJob("key-one", "音楽"), "music");
+    const photoId = await selectJob("key-two", photoName);
+    assert.match(photoId, /^fastcopy:[a-f0-9]{64}$/);
+
+    const reloaded = messages.length;
+    const newTitle = "追加した検証ジョブ";
+    await appendFile(iniPath, `[job_2]\r\ntitle="${newTitle}"\r\n`);
+    event("propertyInspectorDidAppear", "key-two");
+    event("sendToPlugin", "key-two", { type: "listJobs" });
+    await waitFor((m) => m.event === "sendToPropertyInspector" && m.context === "key-two"
+      && m.payload.jobId === photoId && m.payload.jobs.some(({ label }) => label === newTitle),
+    "The inspector did not reload the INI or retain the selected job", reloaded);
+    event("propertyInspectorDidDisappear", "key-two");
 
     const started = messages.length;
     event("keyDown", "key-one");
@@ -121,7 +139,7 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
     const jobDirectories = await readdir(join(runtime, "jobs"));
     const logs = await Promise.all(jobDirectories.map((key) => readFile(join(runtime, "jobs", key, "run-log.jsonl"), "utf8")));
     const completed = logs.flatMap((log) => log.trim().split(/\r?\n/).map(JSON.parse));
-    assert.deepEqual(completed.map(({ jobId, exitCode }) => [jobId, exitCode]).sort(), [["music", 0], ["photos", 52]]);
+    assert.deepEqual(completed.map(({ jobId, exitCode }) => [jobId, exitCode]).sort(), [[photoId, 52], ["music", 0]]);
   } finally {
     socket?.terminate();
     await new Promise((done) => server.close(done));
