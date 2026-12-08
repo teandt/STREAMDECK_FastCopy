@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -17,12 +18,13 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
   await cp(plugin, installed, { recursive: true });
   const runtime = join(local, "MusicNasBackup");
   await mkdir(runtime);
+  const testJobPrefix = `Test ${randomUUID()} `;
   await writeFile(join(runtime, "config.json"), JSON.stringify({
     fcpPath: fixture,
     jobs: {
-      music: { jobName: "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
-      alias: { jobName: "musicのNASバックアップ", label: "音楽の予備キー" },
-      photos: { jobName: "写真 コピー", label: "写真" },
+      music: { jobName: testJobPrefix + "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+      alias: { jobName: testJobPrefix + "musicのNASバックアップ", label: "音楽の予備キー" },
+      photos: { jobName: testJobPrefix + "写真 コピー", label: "写真" },
     },
   }));
 
@@ -31,7 +33,7 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
   const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
-    plugin: { uuid: id, version: "1.1.0.0" },
+    plugin: { uuid: id, version: "1.1.1.0" },
     devicePixelRatio: 1,
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},
@@ -41,7 +43,10 @@ test("the packaged plugin selects jobs in the inspector and updates each job's k
     "-registerEvent", "registerPlugin", "-info", info,
   ], {
     cwd: installed,
-    env: { ...process.env, LOCALAPPDATA: local, BACKUP_FIXTURE_MODE: "working" },
+    env: {
+      ...process.env, LOCALAPPDATA: local,
+      BACKUP_FIXTURE_MODE: "working", BACKUP_FIXTURE_JOB_PREFIX: testJobPrefix,
+    },
     stdio: ["ignore", "ignore", "inherit"],
     windowsHide: true,
   });

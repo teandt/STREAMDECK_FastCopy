@@ -15,7 +15,7 @@ Stream Deck のキーから、同じ Windows ユーザーの FastCopy に登録�
 | Windows と Stream Deck | Windows x64 で、Stream Deck デスクトップアプリ 7.1 以降を使用します。 [Elgato のダウンロード](https://www.elgato.com/us/en/s/downloads?product=Stream+Deck) |
 | .NET 10 Runtime | Microsoft のページで「.NET Runtime 10.0」の Windows x64 インストーラーを選びます。PowerShell の `dotnet --list-runtimes` に `Microsoft.NETCore.App 10.0.x` があれば、.NET 10 ランタイムは導入済みです。 [Microsoft のダウンロード](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) |
 | FastCopy | `FastCopy.exe` と、コマンドライン実行用の `fcp.exe` が入っている構成を用意します。 [FastCopy のダウンロード](https://fastcopy.jp/) |
-| プラグイン | v1.1.0.0 の `com.musicnas.backup.streamDeckPlugin` を用意します。このリポジトリで作成したパッケージは `artifacts/v1.1.0/` に出力されます。手元にファイルがない場合は [ビルド手順](#ビルドとテスト) を参照してください。 |
+| プラグイン | v1.1.1.0 の `com.musicnas.backup.streamDeckPlugin` を用意します。このリポジトリで作成したパッケージは `artifacts/v1.1.1/` に出力されます。手元にファイルがない場合は [ビルド手順](#ビルドとテスト) を参照してください。 |
 
 ### 2. FastCopy でジョブを登録する
 
@@ -83,14 +83,15 @@ notepad.exe $fastCopySettingsPath
 
 1. 旧版のジョブが完了したことを確認し、既存の `config.json` を別名でバックアップします。
 2. 既存の `fcpPath` を維持し、[設定例](config.example.json) の形式で `jobs` を追加します。旧版で設定していた `progressPattern` は対応するジョブの項目に移します。
-3. v1.1.0.0 のパッケージを開いて更新します。既存のキーを選択し、**FastCopy ジョブ**を設定します。従来と同じ動作には、FastCopy の「musicのNASバックアップ」を参照する項目を選びます。
+3. v1.1.1.0 のパッケージを開いて更新します。既存のキーを選択し、**FastCopy ジョブ**を設定します。従来と同じ動作には、FastCopy の「musicのNASバックアップ」を参照する項目を選びます。
 
 ### うまくいかないとき
 
 | 症状 | 確認すること |
 | --- | --- |
-| アクション一覧に表示されない | Stream Deck のバージョンと、v1.1.0.0 のパッケージのインストールが完了したかを確認します。 |
+| アクション一覧に表示されない | Stream Deck のバージョンと、v1.1.1.0 のパッケージのインストールが完了したかを確認します。 |
 | 設定画面にジョブが出ない | `%LOCALAPPDATA%\MusicNasBackup\config.json` のファイル名と `jobs` の内容を確認します。保存後にキー設定の **再読み込み**を押します。 |
+| ジョブを選ぶと「応答がありません」と出る | v1.1.0.0 を使用中の場合は、設定画面の通信を修正した v1.1.1.0 に更新し、ジョブを選び直します。既存の `config.json` を引き継げます。 |
 | キーに「未設定」または「設定を確認」と出る | キー設定で対象ジョブを選び直します。設定ファイルのジョブ ID を変更した場合にも再選択が必要です。 |
 | キーを押すと失敗する | `fcpPath` のファイルが存在すること、.NET 10 Runtime が導入済みであること、`jobName` が FastCopy の登録名と一致することを確認します。NAS のジョブではコピー先への書き込み権限も確認します。 |
 | キーの画像またはタイトルが切り替わらない | キーのカスタム画像とタイトルをリセットし、アクションの既定値を使います。 [Elgato のキー表示仕様](https://docs.elgato.com/streamdeck/sdk/guides/keys/) |
@@ -122,8 +123,8 @@ npm test
 npm run test:helper
 npm run build
 npm run test:plugin
-New-Item -ItemType Directory -Force .\artifacts\v1.1.0 | Out-Null
-npx --package @elgato/cli streamdeck pack .\artifacts\com.musicnas.backup.sdPlugin --output .\artifacts\v1.1.0
+New-Item -ItemType Directory -Force .\artifacts\v1.1.1 | Out-Null
+npx --package @elgato/cli streamdeck pack .\artifacts\com.musicnas.backup.sdPlugin --output .\artifacts\v1.1.1
 ```
 
 `npm run build` は `artifacts/com.musicnas.backup.sdPlugin/` にアプリとSVGをまとめます。Stream Deck の設定画面が要求するプラグインアイコンのPNG（256 px・512 px）は `icon/idle.svg` から生成します。[Elgatoのプラグインアイコン仕様](https://docs.elgato.com/streamdeck/sdk/references/manifest/#icon)

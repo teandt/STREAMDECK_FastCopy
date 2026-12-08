@@ -3,7 +3,7 @@
   "Name": "FastCopy ジョブ実行",
   "Author": "Music NAS Backup",
   "Description": "FastCopy の登録ジョブを実行し、進捗と実行結果を表示します。",
-  "Version": "1.1.0.0",
+  "Version": "1.1.1.0",
   "Category": "FastCopy ジョブ実行",
   "CategoryIcon": "icon/idle",
   "Icon": "icon/plugin",

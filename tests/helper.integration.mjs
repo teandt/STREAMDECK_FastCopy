@@ -39,11 +39,12 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
   await mkdir(directory, { recursive: true });
   const config = join(directory, "config.json");
   const children = new Set();
+  const testJobPrefix = `Test ${randomUUID().toUpperCase()} `;
   const jobs = {
-    music: { jobName: "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
-    alias: { jobName: "MUSICのNASバックアップ", label: "同じジョブ" },
-    photos: { jobName: "写真 コピー", label: "写真" },
-    special: { jobName: '写真 "保管"\\' },
+    music: { jobName: testJobPrefix + "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+    alias: { jobName: testJobPrefix + "MUSICのNASバックアップ", label: "同じジョブ" },
+    photos: { jobName: testJobPrefix + "写真 コピー", label: "写真" },
+    special: { jobName: testJobPrefix + '写真 "保管"\\' },
   };
 
   function catalog() {
@@ -56,7 +57,10 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
 
   function helper(args, mode = "") {
     const child = spawn(exe, args, {
-      env: { ...process.env, LOCALAPPDATA: activeDirectory, BACKUP_FIXTURE_MODE: mode },
+      env: {
+        ...process.env, LOCALAPPDATA: activeDirectory,
+        BACKUP_FIXTURE_MODE: mode, BACKUP_FIXTURE_JOB_PREFIX: testJobPrefix,
+      },
       windowsHide: true,
       stdio: ["ignore", "ignore", "inherit"],
     });
