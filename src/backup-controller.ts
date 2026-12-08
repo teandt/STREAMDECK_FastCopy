@@ -12,7 +12,7 @@ export interface Snapshot {
 interface BackupIo {
   read(): Snapshot | undefined;
   createId(): string;
-  run(id: string): Promise<number>;
+  run(jobId: string, runId: string): Promise<number>;
   recover(): Promise<number>;
   log(failureKind: string, runId: string): void;
 }
@@ -61,7 +61,7 @@ export class BackupController {
     }
   }
 
-  press(now = Date.now()): boolean {
+  press(jobId: string, now = Date.now()): boolean {
     this.refresh(now);
     const phase = this.phase(now);
     if (this.pendingId || (phase !== "idle" && phase !== "failure")) return false;
@@ -69,19 +69,19 @@ export class BackupController {
     const id = this.io.createId();
     this.pendingId = id;
     this.launchFailure = false;
-    void this.io.run(id)
+    void this.io.run(jobId, id)
       .then((code) => this.finishLaunch(id, code))
       .catch(() => this.finishLaunch(id));
     return true;
   }
 
-  view(now = Date.now()): { image: string; title: string } {
+  view(now = Date.now(), idleTitle = ""): { image: string; title: string } {
     const phase = this.phase(now);
     if (phase === "running" && this.snapshot) {
       const frame = Math.floor(now / frameDurationMs) % 4 + 1;
       return { image: `icon/running-0${frame}.svg`, title: runningTitle(this.snapshot, now) };
     }
-    const titles = { idle: "", preparing: "準備中", success: "成功", failure: "失敗" };
+    const titles = { idle: idleTitle, preparing: "準備中", success: "成功", failure: "失敗" };
     const staticPhase = phase === "running" ? "preparing" : phase;
     return { image: `icon/${staticPhase}.svg`, title: titles[staticPhase] };
   }

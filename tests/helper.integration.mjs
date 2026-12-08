@@ -26,7 +26,7 @@ async function eventually(check, description) {
   }
 }
 
-test("the Windows helper runs, publishes progress, rejects duplicates and recovers after interruption", { timeout: 90_000 }, async () => {
+test("the Windows helper isolates jobs, rejects aliases of an active job and recovers after interruption", { timeout: 90_000 }, async () => {
   const helperDir = join(output, "helper");
   const fixtureDir = join(output, "fixture with spaces");
   publish(join(project, "helper", "MusicNasBackup.Helper.csproj"), helperDir);
@@ -39,6 +39,20 @@ test("the Windows helper runs, publishes progress, rejects duplicates and recove
   await mkdir(directory, { recursive: true });
   const config = join(directory, "config.json");
   const children = new Set();
+  const jobs = {
+    music: { jobName: "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+    alias: { jobName: "MUSICのNASバックアップ", label: "同じジョブ" },
+    photos: { jobName: "写真 コピー", label: "写真" },
+    special: { jobName: '写真 "保管"\\' },
+  };
+
+  function catalog() {
+    const result = spawnSync(exe, ["catalog"], {
+      env: { ...process.env, LOCALAPPDATA: activeDirectory }, encoding: "utf8", windowsHide: true,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return new Map(JSON.parse(result.stdout).map((job) => [job.id, job]));
+  }
 
   function helper(args, mode = "") {
     const child = spawn(exe, args, {
@@ -53,59 +67,74 @@ test("the Windows helper runs, publishes progress, rejects duplicates and recove
     children.add({ child, exit });
     return { child, exit };
   }
-  async function state() {
+  async function state(key) {
     try {
-      return JSON.parse(await readFile(join(directory, "status.json"), "utf8"));
+      return JSON.parse(await readFile(join(directory, "jobs", key, "status.json"), "utf8"));
     } catch (error) {
       if (error.code === "ENOENT" || error.code === "EPERM") return undefined;
       throw error;
     }
   }
-  async function snapshot(id, predicate) {
+  async function snapshot(key, id, predicate) {
     return eventually(async () => {
-      const current = await state();
+      const current = await state(key);
       return current?.runId === id && predicate(current) && current;
     }, `Missing expected state for ${id}: ${predicate}`);
   }
 
   try {
-    const missingId = randomUUID();
-    assert.equal(await helper(["run", missingId]).exit, 1);
-    assert.equal((await state()).failureKind, "configuration");
-    await writeFile(config, JSON.stringify({ fcpPath, progressPattern: "^whole (?<percent>.+)$" }));
+    assert.equal(catalog().size, 0);
+    await writeFile(config, JSON.stringify({ fcpPath: "", jobs }));
+    const available = catalog();
+    const music = available.get("music").key;
+    const photos = available.get("photos").key;
+    const special = available.get("special").key;
+    assert.equal(available.get("alias").key, music);
+    assert.equal(available.get("special").label, jobs.special.jobName);
+    assert.notEqual(photos, music);
+    assert.equal(await helper(["run", "unknown", music, randomUUID()]).exit, 1);
+    assert.equal(await helper(["run", "photos", music, randomUUID()]).exit, 1);
+    assert.equal(await state(music), undefined);
+    assert.equal(await helper(["run", "music", music, randomUUID()]).exit, 1);
+    assert.equal((await state(music)).failureKind, "configuration");
+    await writeFile(config, JSON.stringify({ fcpPath, jobs }));
 
     const failedId = randomUUID();
-    assert.equal(await helper(["run", failedId], "fail").exit, 1);
-    assert.equal((await state()).exitCode, 37);
-    assert.equal((await state()).failureKind, "fastcopy-exit");
+    assert.equal(await helper(["run", "music", music, failedId], "fail").exit, 1);
+    assert.equal((await state(music)).exitCode, 37);
+    assert.equal((await state(music)).failureKind, "fastcopy-exit");
 
     const interruptedId = randomUUID();
-    const interrupted = helper(["run", interruptedId], "hold");
-    const running = await snapshot(interruptedId, (value) => value.phase === "running");
-    assert.equal(await helper(["run", randomUUID()]).exit, 2);
-    assert.equal((await state()).runId, interruptedId);
-    assert.equal(await helper(["recover"]).exit, 2);
+    const interrupted = helper(["run", "music", music, interruptedId], "hold");
+    const running = await snapshot(music, interruptedId, (value) => value.phase === "running");
+    assert.equal(await helper(["run", "alias", music, randomUUID()]).exit, 2);
+    assert.equal(await helper(["run", "photos", photos, randomUUID()]).exit, 1);
+    assert.equal((await state(photos)).exitCode, 52);
+    assert.equal(await helper(["run", "special", special, randomUUID()]).exit, 0);
+    assert.equal((await state(music)).runId, interruptedId);
+    assert.equal(await helper(["recover", music]).exit, 2);
     interrupted.child.kill();
     await interrupted.exit;
-    await eventually(async () => (await helper(["recover"]).exit) === 0, "interrupted process remained live");
-    assert.equal((await state()).failureKind, "interrupted");
-    assert.equal((await state()).processId, running.processId);
+    await eventually(async () => (await helper(["recover", music]).exit) === 0, "interrupted process remained live");
+    assert.equal((await state(music)).failureKind, "interrupted");
+    assert.equal((await state(music)).processId, running.processId);
     assert.throws(() => process.kill(running.processId, 0), { code: "ESRCH" });
 
     const workingId = randomUUID();
-    const working = helper(["run", workingId], "working");
-    await snapshot(workingId, (value) => value.phase === "running" && value.progressPercent === 0);
-    await snapshot(workingId, (value) => value.phase === "running" && value.progressPercent === 42.9);
-    await snapshot(workingId, (value) => value.phase === "running" && value.progressPercent === null);
-    await snapshot(workingId, (value) => value.phase === "running" && value.progressPercent === 98);
+    const working = helper(["run", "music", music, workingId], "working");
+    await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 0);
+    await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 42.9);
+    await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === null);
+    await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 98);
     assert.equal(await working.exit, 0);
-    assert.equal((await state()).phase, "success");
-    assert.equal((await state()).exitCode, 0);
-    assert.equal(await helper(["run", randomUUID()]).exit, 2);
+    assert.equal((await state(music)).phase, "success");
+    assert.equal((await state(music)).exitCode, 0);
+    assert.equal(await helper(["run", "alias", music, randomUUID()]).exit, 2);
 
-    const log = (await readFile(join(directory, "run-log.jsonl"), "utf8")).trim().split(/\r?\n/).map(JSON.parse);
+    const log = (await readFile(join(directory, "jobs", music, "run-log.jsonl"), "utf8")).trim().split(/\r?\n/).map(JSON.parse);
     assert.deepEqual(log.map((entry) => entry.failureKind), ["configuration", "fastcopy-exit", "interrupted", null]);
     assert.ok(log.every((entry) => !JSON.stringify(entry).includes(fcpPath)));
+    assert.ok(log.every((entry) => entry.jobId === "music"));
   } finally {
     for (const { child, exit } of children) {
       if (child.exitCode === null && child.signalCode === null) child.kill();

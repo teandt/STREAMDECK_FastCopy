@@ -1,4 +1,7 @@
-if (args is not ["/job=musicのNASバックアップ", "/no_ui"]) return 64;
+if (args is not [var job, "/no_ui"]) return 64;
+if (job == "/job=写真 コピー") return 52;
+if (job == "/job=写真 \"保管\"\\") return 0;
+if (job != "/job=musicのNASバックアップ") return 64;
 
 switch (Environment.GetEnvironmentVariable("BACKUP_FIXTURE_MODE"))
 {

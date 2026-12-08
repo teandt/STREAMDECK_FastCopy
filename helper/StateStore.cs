@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-internal sealed record JobState(Guid RunId, string Phase)
+internal sealed record JobState(Guid RunId, string Phase, string JobId)
 {
     public DateTimeOffset UpdatedAt { get; init; }
     public DateTimeOffset? StartedAt { get; init; }
@@ -12,11 +12,9 @@ internal sealed record JobState(Guid RunId, string Phase)
     public string? FailureKind { get; init; }
 }
 
-internal sealed record LocalConfig(string? FcpPath, string? ProgressPattern);
-
 internal sealed class StateStore
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string directory;
     private readonly string statusPath;
 
@@ -28,16 +26,15 @@ internal sealed class StateStore
     }
 
     public JobState? Read() => ReadJson<JobState>(statusPath);
-    public LocalConfig? ReadConfig() => ReadJson<LocalConfig>(Path.Combine(directory, "config.json"));
 
-    private static T? ReadJson<T>(string path)
+    public static T? ReadJson<T>(string path)
     {
         try
         {
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return JsonSerializer.Deserialize<T>(stream, Json);
         }
-        catch (FileNotFoundException) { return default; }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return default; }
     }
 
     public void Write(JobState state)
@@ -72,6 +69,7 @@ internal sealed class StateStore
             File.AppendAllText(Path.Combine(directory, "run-log.jsonl"), JsonSerializer.Serialize(new
             {
                 state.RunId,
+                state.JobId,
                 Time = state.FinishedAt,
                 state.ExitCode,
                 state.FailureKind,

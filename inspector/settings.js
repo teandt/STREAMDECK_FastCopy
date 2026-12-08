@@ -1,0 +1,49 @@
+const select = document.getElementById("job");
+const refresh = document.getElementById("refresh");
+const message = document.getElementById("message");
+
+window.connectElgatoStreamDeckSocket = (port, uuid, event, _info, actionInfo) => {
+  const { action, context } = JSON.parse(actionInfo);
+  const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+  let responseTimer;
+
+  function request(payload) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    select.disabled = true;
+    refresh.disabled = true;
+    message.textContent = "ジョブ設定を読み込み中…";
+    socket.send(JSON.stringify({ event: "sendToPlugin", action, context, payload }));
+    clearTimeout(responseTimer);
+    responseTimer = setTimeout(() => {
+      message.textContent = "応答がありません。再読み込みしてください。";
+      refresh.disabled = false;
+    }, 5_000);
+  }
+
+  socket.addEventListener("open", () => {
+    socket.send(JSON.stringify({ event, uuid }));
+    request({ type: "listJobs" });
+  });
+  socket.addEventListener("message", ({ data }) => {
+    const response = JSON.parse(data);
+    if (response.event !== "sendToPropertyInspector" || response.context !== context || response.payload?.type !== "jobs") return;
+    const { jobs, jobId } = response.payload;
+    clearTimeout(responseTimer);
+    select.replaceChildren(new Option("ジョブを選択", ""), ...jobs.map(({ label, id }) => new Option(label, id)));
+    const missing = jobId && !jobs.some(({ id }) => id === jobId);
+    select.value = missing ? "" : jobId;
+    select.disabled = jobs.length === 0;
+    refresh.disabled = false;
+    message.textContent = missing ? "割り当てたジョブが設定にありません。"
+      : jobs.length === 0 ? "config.json の jobs にジョブを追加してください。" : "";
+  });
+  socket.addEventListener("close", () => {
+    clearTimeout(responseTimer);
+    select.disabled = true;
+    refresh.disabled = true;
+    message.textContent = "Stream Deck の接続が切れました。";
+  });
+
+  select.addEventListener("change", () => request({ type: "selectJob", jobId: select.value }));
+  refresh.addEventListener("click", () => request({ type: "listJobs" }));
+};

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 
-test("the packaged plugin updates multiple keys through the Stream Deck SDK", { timeout: 30_000 }, async () => {
+test("the packaged plugin selects jobs in the inspector and updates each job's keys through the SDK", { timeout: 45_000 }, async () => {
   const artifacts = resolve(import.meta.dirname, "..", "artifacts");
   const id = "com.musicnas.backup";
   const plugin = join(artifacts, `${id}.sdPlugin`);
@@ -18,7 +18,12 @@ test("the packaged plugin updates multiple keys through the Stream Deck SDK", { 
   const runtime = join(local, "MusicNasBackup");
   await mkdir(runtime);
   await writeFile(join(runtime, "config.json"), JSON.stringify({
-    fcpPath: fixture, progressPattern: "^whole (?<percent>.+)$",
+    fcpPath: fixture,
+    jobs: {
+      music: { jobName: "musicのNASバックアップ", label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+      alias: { jobName: "musicのNASバックアップ", label: "音楽の予備キー" },
+      photos: { jobName: "写真 コピー", label: "写真" },
+    },
   }));
 
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -26,7 +31,7 @@ test("the packaged plugin updates multiple keys through the Stream Deck SDK", { 
   const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
-    plugin: { uuid: id, version: "1.0.0.0" },
+    plugin: { uuid: id, version: "1.1.0.0" },
     devicePixelRatio: 1,
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},
@@ -49,10 +54,10 @@ test("the packaged plugin updates multiple keys through the Stream Deck SDK", { 
     ]);
     const messages = [];
     socket.on("message", (raw) => messages.push(JSON.parse(raw.toString())));
-    function event(name, context) {
+    function event(name, context, payload = {}) {
       socket.send(JSON.stringify({
         event: name, context, action: `${id}.run`, device: "test-device",
-        payload: { controller: "Keypad", coordinates: { column: 0, row: 0 }, state: 0, settings: {}, isInMultiAction: false },
+        payload: { controller: "Keypad", coordinates: { column: 0, row: 0 }, settings: {}, ...payload },
       }));
     }
     async function waitFor(check, description, from = 0) {
@@ -64,26 +69,54 @@ test("the packaged plugin updates multiple keys through the Stream Deck SDK", { 
     }
     const title = (key, value) => (m) => m.event === "setTitle" && m.context === key && m.payload.title === value;
     const image = (key, value) => (m) => m.event === "setImage" && m.context === key && m.payload.image === value;
+    async function selectJob(key, jobId, label) {
+      event("propertyInspectorDidAppear", key);
+      event("sendToPlugin", key, { type: "listJobs" });
+      const catalogMessage = (m) => m.event === "sendToPropertyInspector" && m.context === key && m.payload.type === "jobs";
+      await waitFor(catalogMessage, "The inspector did not receive a job list");
+      assert.deepEqual(messages.find(catalogMessage).payload.jobs, [
+        { id: "music", label: "音楽" }, { id: "alias", label: "音楽の予備キー" }, { id: "photos", label: "写真" },
+      ]);
+      event("sendToPlugin", key, { type: "selectJob", jobId });
+      await waitFor((m) => m.event === "setSettings" && m.context === key && m.payload.jobId === jobId,
+        "The inspector did not save the job ID");
+      await waitFor(title(key, label), "The key did not display the job label");
+      event("propertyInspectorDidDisappear", key);
+    }
 
     await waitFor((m) => m.event === "registerPlugin" && m.uuid === id, "Plugin did not register");
     event("willAppear", "key-one");
     event("willAppear", "key-two");
-    await waitFor(image("key-two", "icon/idle.svg"), "Idle state was not displayed");
+    event("willAppear", "key-alias", { settings: { jobId: "alias" } });
+    await waitFor(title("key-two", "未設定"), "The unassigned key did not show its state");
     event("keyDown", "key-one");
+    await waitFor(title("key-one", "失敗"), "Unassigned key did not report failure");
+    await assert.rejects(readdir(join(runtime, "jobs")), { code: "ENOENT" });
+    await selectJob("key-one", "music", "音楽");
+    await selectJob("key-two", "photos", "写真");
+
+    const started = messages.length;
+    event("keyDown", "key-one");
+    event("keyDown", "key-alias");
     event("keyDown", "key-two");
-    await waitFor(title("key-two", "準備中"), "The second key did not show preparation");
-    await waitFor(title("key-one", "処理中 42%"), "The first key did not show percentage progress");
+    await waitFor(title("key-alias", "準備中"), "An alias did not share the preparation state", started);
+    await waitFor(title("key-two", "失敗"), "The other job could not fail independently", started);
+    await waitFor(title("key-one", "処理中 42%"), "The first key did not show percentage progress", started);
+    await waitFor(title("key-alias", "処理中 42%"), "An alias did not share percentage progress", started);
     event("willDisappear", "key-one");
-    event("willAppear", "key-three");
+    event("willAppear", "key-three", { settings: { jobId: "music" } });
     const afterPercent = messages.length;
     await waitFor((m) => m.event === "setTitle" && m.context === "key-three"
       && /^処理中 \d+:\d{2}$/.test(m.payload.title), "The new key did not restore elapsed-time fallback", afterPercent);
     await waitFor(title("key-three", "成功"), "The new key did not show success");
-    await waitFor(image("key-three", "icon/idle.svg"), "The key did not return to idle after success");
+    await waitFor(image("key-three", "icon/idle.svg"), "The key did not return to idle after success", afterPercent);
+    await waitFor(title("key-three", "音楽"), "The job label was not restored after success", afterPercent);
+    assert.equal(messages.filter((m) => m.event === "setTitle" && m.context === "key-two").at(-1).payload.title, "失敗");
 
-    const completed = (await readFile(join(runtime, "run-log.jsonl"), "utf8")).trim().split(/\r?\n/).map(JSON.parse);
-    assert.equal(completed.length, 1);
-    assert.equal(completed[0].exitCode, 0);
+    const jobDirectories = await readdir(join(runtime, "jobs"));
+    const logs = await Promise.all(jobDirectories.map((key) => readFile(join(runtime, "jobs", key, "run-log.jsonl"), "utf8")));
+    const completed = logs.flatMap((log) => log.trim().split(/\r?\n/).map(JSON.parse));
+    assert.deepEqual(completed.map(({ jobId, exitCode }) => [jobId, exitCode]).sort(), [["music", 0], ["photos", 52]]);
   } finally {
     socket?.terminate();
     await new Promise((done) => server.close(done));

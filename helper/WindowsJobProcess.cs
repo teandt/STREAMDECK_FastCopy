@@ -48,8 +48,7 @@ internal sealed class WindowsJobProcess(
                 },
                 Attributes = attributes.Pointer,
             };
-            // The executable and fixed arguments contain no quotes or trailing backslashes.
-            var command = new StringBuilder(string.Join(" ", arguments.Prepend(executable).Select(arg => $"\"{arg}\"")));
+            var command = new StringBuilder(string.Join(" ", arguments.Prepend(executable).Select(QuoteArgument)));
             const uint createFlags = 0x00080000 | 0x08000000 | 0x00000004;
             Ensure(Native.CreateProcess(executable, command, 0, 0, true, createFlags, 0,
                 Path.GetDirectoryName(executable)!, ref startup, out var child));
@@ -69,6 +68,25 @@ internal sealed class WindowsJobProcess(
     }
 
     public FileStream? OpenOutput() => output is null ? null : new FileStream(output, FileAccess.Read);
+
+    private static string QuoteArgument(string argument)
+    {
+        var quoted = new StringBuilder().Append('"');
+        int slashes = 0;
+        foreach (char character in argument)
+        {
+            if (character == '\\')
+            {
+                slashes++;
+                continue;
+            }
+            // The Windows parser treats backslashes as escapes only before a quote.
+            if (character == '"') quoted.Append('\\', slashes + 1);
+            quoted.Append('\\', slashes).Append(character);
+            slashes = 0;
+        }
+        return quoted.Append('\\', slashes * 2).Append('"').ToString();
+    }
 
     public void Start() => Ensure(Native.ResumeThread(thread) != uint.MaxValue);
 

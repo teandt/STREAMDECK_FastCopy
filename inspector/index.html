@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FastCopy ジョブ設定</title>
+  <style>
+    :root { color-scheme: dark; font: 13px system-ui, sans-serif; }
+    body { margin: 14px 12px; color: #e8e8e8; background: #262626; }
+    label { display: block; margin-bottom: 6px; font-weight: 600; }
+    .row { display: flex; gap: 8px; }
+    select, button { min-height: 30px; border: 1px solid #555; border-radius: 4px; padding: 4px 7px; font: inherit; }
+    select { flex: 1; min-width: 0; }
+    select:focus-visible, button:focus-visible { outline: 2px solid #28d8ed; outline-offset: 2px; }
+    p { margin: 8px 0 0; color: #c2c2c2; line-height: 1.5; }
+  </style>
+  <script src="settings.js" defer></script>
+</head>
+<body>
+  <label for="job">FastCopy ジョブ</label>
+  <div class="row">
+    <select id="job" disabled><option value="">ジョブを選択</option></select>
+    <button type="button" id="refresh" disabled>再読み込み</button>
+  </div>
+  <p id="message" role="status">Stream Deck に接続中…</p>
+</body>
+</html>
