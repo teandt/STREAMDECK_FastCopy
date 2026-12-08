@@ -1,16 +1,26 @@
-# Music NAS Backup
+# Stream Deck FastCopy ジョブ実行
 
-Stream Deck のキーで、同じ Windows ユーザーの FastCopy に登録した「musicのNASバックアップ」を実行します。詳細は [設計仕様](spec.md) に記載しています。
+Stream Deck のキーから、同じ Windows ユーザーの FastCopy に登録したジョブを実行するプラグインです。
 
-## 利用環境
+## 汎用化の設計
+
+同じアクションを複数のキーに配置し、キー設定で実行する登録ジョブを選べるようにします。たとえば音楽用のキーに「musicのNASバックアップ」、写真用のキーに「写真のコピー」を割り当てます。同じ登録ジョブを複数のキーに割り当てると進捗と結果を共有し、二重起動を防ぎます。
+
+設定ファイルには共通の `fcpPath` とジョブごとの登録名・表示名を保存し、キー設定には選択したジョブ ID を保存します。汎用化版への移行時は既存の `fcpPath` を引き継ぎ、ジョブを設定したうえで各キーに割り当てます。[設計仕様と設定例](spec.md#5-設定と-git-管理)
+
+## 現行版のセットアップ
+
+配布済みの v1.0.0.0 とこのリポジトリの現行コードは、登録名「musicのNASバックアップ」で動作します。以下は現行版の手順です。
+
+### 利用環境
 
 - Windows x64、Stream Deck 7.1 以降、.NET 10 ランタイム
 - `fcp.exe` を含む FastCopy と、登録済みの「musicのNASバックアップ」ジョブ
 
-## セットアップ
+### インストールと設定
 
 1. FastCopy で登録ジョブのコピー元、NAS のコピー先、削除を伴うモードの有無、終了時処理を確認します。このプラグインは `/no_ui` を使うため、実行時の確認ダイアログは省略されます。
-2. [設定例](config.example.json) を `%LOCALAPPDATA%\MusicNasBackup\config.json` にコピーし、`fcpPath` を登録ジョブと同じ FastCopy の `fcp.exe` の絶対パスに置き換えます。NAS には Stream Deck を実行する Windows ユーザーの資格情報でアクセスします。
+2. [現行版の設定例](config.example.json) を `%LOCALAPPDATA%\MusicNasBackup\config.json` にコピーし、`fcpPath` を登録ジョブと同じ FastCopy の `fcp.exe` の絶対パスに置き換えます。NAS には Stream Deck を実行する Windows ユーザーの資格情報でアクセスします。
 3. 作成済みの `com.musicnas.backup.streamDeckPlugin` を開いてインストールします。ソースから作成する場合は下記のビルド手順を使用します。
 4. Stream Deck のアクション一覧から「musicのNASバックアップ」をキーに配置します。プラグインが状態を表示できるよう、キーの画像とタイトルは既定の設定にします。
 
