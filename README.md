@@ -8,23 +8,103 @@ Stream Deck のキーから、同じ Windows ユーザーの FastCopy に登録�
 
 ## セットアップ
 
-### 利用環境
+### 1. 必要なソフトとファイルを用意する
 
-- Windows x64、Stream Deck 7.1 以降、.NET 10 ランタイム
-- `fcp.exe` を含む FastCopy と、実行したい登録ジョブ
+| 必要なもの | 確認すること |
+| --- | --- |
+| Windows と Stream Deck | Windows x64 で、Stream Deck デスクトップアプリ 7.1 以降を使用します。 [Elgato のダウンロード](https://www.elgato.com/us/en/s/downloads?product=Stream+Deck) |
+| .NET 10 Runtime | Microsoft のページで「.NET Runtime 10.0」の Windows x64 インストーラーを選びます。PowerShell の `dotnet --list-runtimes` に `Microsoft.NETCore.App 10.0.x` があれば、.NET 10 ランタイムは導入済みです。 [Microsoft のダウンロード](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) |
+| FastCopy | `FastCopy.exe` と、コマンドライン実行用の `fcp.exe` が入っている構成を用意します。 [FastCopy のダウンロード](https://fastcopy.jp/) |
+| プラグイン | v1.1.0.0 の `com.musicnas.backup.streamDeckPlugin` を用意します。このリポジトリで作成したパッケージは `artifacts/v1.1.0/` に出力されます。手元にファイルがない場合は [ビルド手順](#ビルドとテスト) を参照してください。 |
 
-### インストールと設定
+### 2. FastCopy でジョブを登録する
 
-1. FastCopy で登録ジョブのコピー元、コピー先、削除を伴うモードの有無、終了時処理を確認します。このプラグインは `/no_ui` を使うため、実行時の確認ダイアログは省略されます。
-2. [設定例](config.example.json) を `%LOCALAPPDATA%\MusicNasBackup\config.json` にコピーし、`fcpPath` を FastCopy の `fcp.exe` の絶対パスに置き換えます。`jobs` の各項目に、FastCopy に登録済みの `jobName` と、キーに表示する `label` を設定します。ネットワーク共有には Stream Deck を実行する Windows ユーザーの資格情報でアクセスします。
-3. v1.1.0.0 の `com.musicnas.backup.streamDeckPlugin` を開いてインストールします。ソースから作成する場合は下記のビルド手順を使用します。
-4. Stream Deck のアクション一覧から「FastCopy ジョブ実行」をキーに配置し、キーの設定画面で対象のジョブを選択します。設定ファイルを変更した後は「再読み込み」で一覧を更新できます。プラグインが状態を表示できるよう、キーの画像とタイトルは既定の設定にします。
+1. Stream Deck を使う Windows ユーザーで、FastCopy を開きます。既存ジョブを使う場合は FastCopy でそのジョブを選択し、登録名を控えます。
+2. 新規登録する場合は、`Source` にコピー元、`DestDir` にコピー先を指定し、操作モードと必要な検証設定を選びます。**ジョブ管理 → ジョブ登録/更新/削除**で名前を付けて保存します。 [FastCopy 公式ヘルプ](https://fastcopy.jp/help/fastcopy.htm)
+3. コピー元とコピー先、削除を伴うモードの有無、終了時処理を確認します。プラグインは `/no_ui` を付けて起動するため、実行時の確認ダイアログは省略されます。初回の動作確認には、既存データのない検証用フォルダーをコピー先にしたジョブを用意します。 [FastCopy のコマンドライン仕様](https://fastcopy.jp/help/fastcopy.htm#cmdline)
+4. ジョブを登録した FastCopy と同じ配置にある `fcp.exe` の絶対パスを控えます。コピー先が NAS やネットワーク共有の場合は、同じ Windows ユーザーがコピー先を開いて書き込めることを先に確認します。
 
-実行後の失敗は、`%LOCALAPPDATA%\MusicNasBackup\jobs\` 内のジョブごとの `run-log.jsonl` で `jobId`、失敗区分、終了コードを確認できます。詳細は FastCopy のローカルログに記録されます。
+### 3. プラグインの設定ファイルを作成する
+
+保存先は `%LOCALAPPDATA%\MusicNasBackup\config.json` です。リポジトリのルートで以下を実行すると、初回だけ [設定例](config.example.json) をコピーし、メモ帳で開きます。既存のファイルはそのまま開きます。
+
+```powershell
+$fastCopySettingsDir = Join-Path $env:LOCALAPPDATA 'MusicNasBackup'
+$fastCopySettingsPath = Join-Path $fastCopySettingsDir 'config.json'
+New-Item -ItemType Directory -Path $fastCopySettingsDir -Force | Out-Null
+if (-not (Test-Path -LiteralPath $fastCopySettingsPath)) {
+    Copy-Item -LiteralPath .\config.example.json -Destination $fastCopySettingsPath
+}
+notepad.exe $fastCopySettingsPath
+```
+
+設定ファイルを UTF-8（BOM なし）で保存します。`fcpPath` を手順2で控えた実機のパスに変更し、`jobs` には使用する登録ジョブだけを記載します。JSON 内の Windows パスでは、区切りのバックスラッシュ1文字を `\\` と書きます。
+
+```json
+{
+  "fcpPath": "C:\\Program Files\\FastCopy\\fcp.exe",
+  "jobs": {
+    "music-backup": {
+      "jobName": "musicのNASバックアップ",
+      "label": "音楽",
+      "progressPattern": null
+    },
+    "photo-copy": {
+      "jobName": "写真のコピー",
+      "label": "写真",
+      "progressPattern": null
+    }
+  }
+}
+```
+
+| 項目 | 入力する値 |
+| --- | --- |
+| `fcpPath` | 手順2で確認した `fcp.exe` の絶対パスです。 |
+| `jobs` のキー | `music-backup` など、Stream Deck のキーが割り当てを保存するジョブ ID です。ジョブを追加するときは別の ID を使い、割り当て済みの ID を変更した場合はキーで選び直します。 |
+| `jobName` | FastCopy で保存した登録名です。空白や日本語を含む名前も登録時の表記で入力します。 |
+| `label` | ジョブの選択一覧と、待機中のキーに表示する名前です。省略時は `jobName` を表示します。 |
+| `progressPattern` | 初回は `null` とします。実行中は経過時間を表示します。進捗率を取得できる環境では [進捗表示の設定](#実行中の進捗表示) を参照してください。 |
+
+### 4. プラグインをインストールしてキーに割り当てる
+
+1. Stream Deck を起動し、エクスプローラーで `com.musicnas.backup.streamDeckPlugin` をダブルクリックします。確認画面が表示されたらインストールを続行します。 [Elgato のインストールファイル仕様](https://docs.elgato.com/streamdeck/sdk/v1/introduction/distribution/#package)
+2. Stream Deck のアクション一覧にある **FastCopy ジョブ実行**を、使いたいキーにドラッグします。
+3. 配置したキーを選択し、設定画面の **FastCopy ジョブ**から対象を選びます。選択が保存されるとキーに表示名が出ます。`config.json` を編集した後は、同じ画面の **再読み込み**で候補を更新します。
+4. 状態表示に使うキーの画像とタイトルは既定値にします。別のジョブも使う場合は、同じアクションを別のキーに配置して対象を選びます。
+
+### 5. 初回の動作を確認する
+
+1. 検証用ジョブを割り当てたキーを1回押します。「準備中」から「処理中」に切り替わり、実行中は経過時間または進捗率が表示されます。短いジョブでは表示の切り替わりがすぐに進む場合があります。
+2. 「成功」が表示されたら、約5秒後にジョブの表示名に戻ることと、検証用ファイルが指定したコピー先にあることを確認します。
+3. 「失敗」の場合は下記の確認項目を参照し、原因を解消してからキーを押し直します。確認できたら、使用するジョブを各キーに割り当てます。
 
 ### v1.0.0.0 からの移行
 
-旧版の実行が完了してから更新します。既存の `config.json` は `fcpPath` を維持し、`jobs` を追加します。旧版で `progressPattern` を設定していた場合は、対応するジョブの項目に移します。更新後、既存のキーを選択してジョブを割り当てます。以前と同じ動作には、FastCopy の登録名を「musicのNASバックアップ」に設定したジョブを選択します。
+1. 旧版のジョブが完了したことを確認し、既存の `config.json` を別名でバックアップします。
+2. 既存の `fcpPath` を維持し、[設定例](config.example.json) の形式で `jobs` を追加します。旧版で設定していた `progressPattern` は対応するジョブの項目に移します。
+3. v1.1.0.0 のパッケージを開いて更新します。既存のキーを選択し、**FastCopy ジョブ**を設定します。従来と同じ動作には、FastCopy の「musicのNASバックアップ」を参照する項目を選びます。
+
+### うまくいかないとき
+
+| 症状 | 確認すること |
+| --- | --- |
+| アクション一覧に表示されない | Stream Deck のバージョンと、v1.1.0.0 のパッケージのインストールが完了したかを確認します。 |
+| 設定画面にジョブが出ない | `%LOCALAPPDATA%\MusicNasBackup\config.json` のファイル名と `jobs` の内容を確認します。保存後にキー設定の **再読み込み**を押します。 |
+| キーに「未設定」または「設定を確認」と出る | キー設定で対象ジョブを選び直します。設定ファイルのジョブ ID を変更した場合にも再選択が必要です。 |
+| キーを押すと失敗する | `fcpPath` のファイルが存在すること、.NET 10 Runtime が導入済みであること、`jobName` が FastCopy の登録名と一致することを確認します。NAS のジョブではコピー先への書き込み権限も確認します。 |
+| キーの画像またはタイトルが切り替わらない | キーのカスタム画像とタイトルをリセットし、アクションの既定値を使います。 [Elgato のキー表示仕様](https://docs.elgato.com/streamdeck/sdk/guides/keys/) |
+
+次のコマンドで、JSON の読み込み、`fcp.exe` の存在確認、ジョブ ID の一覧表示を行えます。`Test-Path` が `True` を返せば、`fcpPath` のファイルが存在します。
+
+```powershell
+$fastCopySettingsPath = Join-Path $env:LOCALAPPDATA 'MusicNasBackup\config.json'
+$fastCopySettings = Get-Content -LiteralPath $fastCopySettingsPath -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+Test-Path -LiteralPath $fastCopySettings.fcpPath -PathType Leaf
+$fastCopySettings.jobs.PSObject.Properties.Name
+```
+
+ヘルパーの実行記録は `%LOCALAPPDATA%\MusicNasBackup\jobs\` 内のジョブごとの `run-log.jsonl` にあります。`jobId` で対象を見つけ、`failureKind` と `exitCode` を確認します。`configuration` は実行ファイル設定の不備、`fastcopy-exit` は FastCopy が非ゼロで終了したことを示します。FastCopy でログを有効にしている場合、コピーやアクセスエラーの詳細は **ファイル → ログを開く**で確認できます。 [FastCopy 公式ヘルプ](https://fastcopy.jp/help/fastcopy.htm)
 
 ### 実行中の進捗表示
 
