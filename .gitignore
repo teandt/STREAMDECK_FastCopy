@@ -1,0 +1,13 @@
+/config/local/
+/config.json
+/runtime/
+/logs/
+/secrets/
+/.env
+/.env.*
+!/.env.example
+FastCopy2.ini
+/artifacts/
+/node_modules/
+**/bin/
+**/obj/

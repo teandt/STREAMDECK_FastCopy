@@ -1,0 +1,25 @@
+{
+  "UUID": "com.musicnas.backup",
+  "Name": "Music NAS Backup",
+  "Author": "Music NAS Backup",
+  "Description": "FastCopy の登録ジョブを実行し、進捗と実行結果を表示します。",
+  "Version": "1.0.0.0",
+  "Category": "Music NAS Backup",
+  "CategoryIcon": "icon/idle",
+  "Icon": "icon/plugin",
+  "CodePath": "bin/plugin.cjs",
+  "SDKVersion": 2,
+  "Nodejs": { "Version": "24" },
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [{ "Platform": "windows", "MinimumVersion": "10" }],
+  "Actions": [
+    {
+      "UUID": "com.musicnas.backup.run",
+      "Name": "musicのNASバックアップ",
+      "Icon": "icon/idle",
+      "Tooltip": "FastCopy の musicのNASバックアップを実行します。",
+      "Controllers": ["Keypad"],
+      "States": [{ "Image": "icon/idle", "TitleAlignment": "bottom" }]
+    }
+  ]
+}

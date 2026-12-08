@@ -31,6 +31,8 @@ Stream Deck のキーを押すと「musicのNASバックアップ」を実行す
 
 各状態のキー画像には [`icon/`](icon/) のSVGを使用する。実行中は `running-01.svg` から `running-04.svg` までを順に切り替えて繰り返す。キー画像と更新時の画像の両方にSVGを使用できる。[Elgato Stream Deck SDK のキー仕様](https://docs.elgato.com/streamdeck/sdk/guides/keys/#images)
 
+Stream Deck の設定画面に表示するプラグインアイコンは、ビルド時に `icon/idle.svg` から 256 × 256 px と 512 × 512 px のPNGを生成する。[Elgatoのプラグインアイコン仕様](https://docs.elgato.com/streamdeck/sdk/references/manifest/#icon)
+
 ```mermaid
 stateDiagram-v2
     state "待機" as Idle
