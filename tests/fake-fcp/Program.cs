@@ -26,10 +26,10 @@ switch (mode)
     case "working":
         Console.WriteLine("whole 0");
         Thread.Sleep(1_600);
-        Console.WriteLine("whole 42.9");
+        Console.WriteLine("whole 42.900000000000006"); // One floating-point step above 42.9.
         Thread.Sleep(1_600);
         Console.WriteLine("whole invalid");
-        Thread.Sleep(1_600);
+        Thread.Sleep(3_200); // Let both the helper and the plugin observe the elapsed-time fallback.
         Console.WriteLine("whole 98");
         Thread.Sleep(1_600);
         break;

@@ -32,8 +32,8 @@ await copyFile(join(root, "manifest.json"), join(plugin, "manifest.json"));
 await cp(join(root, "icon"), join(plugin, "icon"), { recursive: true });
 await cp(join(root, "inspector"), join(plugin, "inspector"), { recursive: true });
 const idleIcon = await readFile(join(root, "icon", "idle.svg"));
-for (const [suffix, size] of [["", 256], ["@2x", 512]]) {
+await Promise.all([["", 256], ["@2x", 512]].map(async ([suffix, size]) => {
   const renderer = new Resvg(idleIcon, { fitTo: { mode: "width", value: size }, font: { loadSystemFonts: false } });
   await writeFile(join(plugin, `${manifest.Icon}${suffix}.png`), renderer.render().asPng());
-}
+}));
 console.log(plugin);
