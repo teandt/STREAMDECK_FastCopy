@@ -16,6 +16,12 @@ function publish(projectFile, destination) {
   assert.equal(result.status, 0);
 }
 
+function fixtureIni(titles) {
+  return '\uFEFF[jobhist_0]\r\ntitle="history"\r\n' + titles.map((title, index) =>
+    `[job_${index}]\r\n title = "${title}"\r\nsrc="C:\\private-fixture\\source"\r\n`).join("")
+    + '[job_10]\r\ntitle="stale numbered entry"\r\n';
+}
+
 async function eventually(check, description) {
   const deadline = Date.now() + 8_000;
   for (;;) {
@@ -176,11 +182,6 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     await cp(fixtureDir, portable, { recursive: true });
     const portableIni = join(portable, "FastCopy2.ini");
     const portableFcp = join(portable, "fcp.exe");
-    function fixtureIni(titles) {
-      return '\uFEFF[jobhist_0]\r\ntitle="history"\r\n' + titles.map((title, index) =>
-        `[job_${index}]\r\n title = "${title}"\r\nsrc="C:\\private-fixture\\source"\r\n`).join("")
-        + '[job_10]\r\ntitle="stale numbered entry"\r\n';
-    }
     const registeredNames = [jobs.photos.jobName, jobs.music.jobName, jobs.special.jobName];
     await writeFile(portableIni, fixtureIni(registeredNames));
     await writeFile(config, JSON.stringify({ fcpPath: portableFcp }));
