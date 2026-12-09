@@ -15,17 +15,36 @@ internal sealed record JobState(Guid RunId, string Phase, string JobId)
 internal sealed class StateStore
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly string runtimeDirectory;
     private readonly string directory;
     private readonly string statusPath;
 
-    public StateStore(string directory)
+    public StateStore(string runtimeDirectory, string jobKey)
     {
-        this.directory = directory;
+        this.runtimeDirectory = runtimeDirectory;
+        directory = Path.Combine(runtimeDirectory, "jobs", jobKey);
         Directory.CreateDirectory(directory);
         statusPath = Path.Combine(directory, "status.json");
     }
 
     public JobState? Read() => ReadJson<JobState>(statusPath);
+
+    public string? CreateFastCopyLogPath(Guid runId)
+    {
+        string logDirectory = Path.Combine(runtimeDirectory, "fastcopy");
+        string path = Path.Combine(logDirectory, $"{runId:N}-{Guid.NewGuid():N}.log");
+        // FastCopy truncates its output path at MAX_PATH.
+        if (path.Length >= 260) return null;
+        try
+        {
+            Directory.CreateDirectory(logDirectory);
+            return path;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     public static T? ReadJson<T>(string path)
     {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -177,6 +177,45 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     assert.equal(withOverrides.has("stale"), false);
     assert.equal(await helper(["run", automaticPhoto.id, photos, randomUUID()]).exit, 1);
     assert.equal((await state(photos)).exitCode, 52);
+
+    const foreignId = randomUUID();
+    const unrelated = helper(["run", automaticPhoto.id, photos, foreignId], "foreign-report");
+    assert.equal(await unrelated.exit, 1);
+    assert.equal((await state(photos)).exitCode, 52);
+
+    const logDirectory = join(directory, "fastcopy");
+    const savedLogDirectory = join(activeDirectory, "saved-fastcopy-logs");
+    await rename(logDirectory, savedLogDirectory);
+    await writeFile(logDirectory, "Not a directory");
+    assert.equal(await helper(["run", automaticPhoto.id, photos, randomUUID()]).exit, 1);
+    assert.equal((await state(photos)).exitCode, 52);
+    await rm(logDirectory);
+    await rename(savedLogDirectory, logDirectory);
+
+    for (const [mode, phase, code] of [
+      ["gui-error", "failure", 1],
+      ["gui-aborted", "failure", 1],
+      ["gui-success", "success", 0],
+    ]) {
+      const runId = randomUUID();
+      const launched = helper(["run", automaticPhoto.id, photos, runId], mode);
+      const active = await snapshot(photos, runId, (value) => value.phase === "running");
+      try {
+        assert.equal(await launched.exit, code);
+        const completed = await state(photos);
+        assert.equal(completed.runId, runId);
+        assert.equal(completed.phase, phase);
+        assert.equal(completed.failureKind, code === 0 ? null : "fastcopy-result");
+        assert.equal(completed.exitCode, null);
+        assert.doesNotThrow(() => process.kill(active.processId, 0));
+      } finally {
+        try {
+          process.kill(active.processId);
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+    }
 
     // A job removed in FastCopy won't be offered or run through a stale key selection.
     const lastPhotoRun = (await state(photos)).runId;

@@ -58,7 +58,7 @@ internal static class Program
         if (!TryAcquire(mutex)) return Busy;
         try
         {
-            var store = new StateStore(Path.Combine(directory, "jobs", key));
+            var store = new StateStore(directory, key);
             var previous = store.Read();
             if (previous is { Phase: "preparing" or "running" })
             {
@@ -96,7 +96,10 @@ internal static class Program
                 || !File.Exists(executable)) return Finish(store, state, null, "configuration");
 
             var progress = ProgressOutput.TryCreate(job.ProgressPattern);
-            string[] arguments = [$"/job={job.JobName}", "/no_ui"];
+            string? logPath = store.CreateFastCopyLogPath(runId);
+            string[] arguments = logPath is null
+                ? [$"/job={job.JobName}", "/no_ui"]
+                : [$"/job={job.JobName}", "/no_ui", "/log", $"/logfile={logPath}"];
             using var process = WindowsJobProcess.Create(executable, arguments, progress is not null);
             state = state with { ProcessId = process.Pid, ProcessCreatedFileTime = process.CreatedFileTime };
             store.Write(state);
@@ -107,7 +110,15 @@ internal static class Program
                 _ = progress.ReadAsync(output);
 
             while (!process.Wait(1_000))
+            {
+                if (logPath is not null && FastCopyResult.ReadSuccess(logPath, job.JobName!) is bool success)
+                {
+                    if (process.Wait(0)) break;
+                    process.LeaveCompletedProcessOpen();
+                    return Finish(store, state, null, success ? null : "fastcopy-result");
+                }
                 store.Write(state with { ProgressPercent = progress?.Latest });
+            }
             exitCode = process.ExitCode();
             if (exitCode != 0) failure = "fastcopy-exit";
         }
