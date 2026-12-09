@@ -46,14 +46,15 @@ test("the inspector sends requests under its registration UUID and accepts the a
   assert.deepEqual(packets.shift(), { event: "registerPropertyInspector", uuid: inspectorId });
   assert.deepEqual(packets.shift(), { event: "sendToPlugin", action, context: inspectorId, payload: { type: "listJobs" } });
 
+  const receiveJobs = (context: string, jobs: { id: string; label: string }[], jobId: string) => {
+    browserEvents.get("message")?.({ data: JSON.stringify({
+      event: "sendToPropertyInspector", context, payload: { type: "jobs", jobs, jobId },
+    }) });
+  };
   const jobs = [{ id: "music", label: "音楽" }];
-  browserEvents.get("message")?.({ data: JSON.stringify({
-    event: "sendToPropertyInspector", context: "other-key", payload: { type: "jobs", jobs, jobId: "music" },
-  }) });
+  receiveJobs("other-key", jobs, "music");
   assert.equal(selector.disabled, true);
-  browserEvents.get("message")?.({ data: JSON.stringify({
-    event: "sendToPropertyInspector", context: actionContext, payload: { type: "jobs", jobs, jobId: "" },
-  }) });
+  receiveJobs(actionContext, jobs, "");
   assert.equal(selector.disabled, false);
   selector.value = "music";
   buttonEvents.get("change")?.();
@@ -61,11 +62,23 @@ test("the inspector sends requests under its registration UUID and accepts the a
     event: "sendToPlugin", action, context: inspectorId, payload: { type: "selectJob", jobId: "music" },
   });
 
-  browserEvents.get("message")?.({ data: JSON.stringify({
-    event: "sendToPropertyInspector", context: inspectorId, payload: { type: "jobs", jobs, jobId: "music" },
-  }) });
+  receiveJobs(inspectorId, jobs, "music");
   assert.equal(selector.disabled, false);
   assert.equal(selector.value, "music");
   buttonEvents.get("refresh")?.();
   assert.deepEqual(packets.shift(), { event: "sendToPlugin", action, context: inspectorId, payload: { type: "listJobs" } });
+
+  receiveJobs(actionContext, [], "");
+  assert.equal(message.textContent, "config.json の fcpPath と FastCopy の登録ジョブを確認してください。");
+  assert.equal(selector.disabled, true);
+  assert.equal(refresh.disabled, false);
+
+  receiveJobs(actionContext, [], "music");
+  assert.equal(message.textContent, "割り当てたジョブが設定にありません。");
+  assert.equal(selector.value, "");
+
+  receiveJobs(actionContext, jobs, "music");
+  assert.equal(message.textContent, "");
+  assert.equal(selector.disabled, false);
+  assert.equal(selector.value, "music");
 });

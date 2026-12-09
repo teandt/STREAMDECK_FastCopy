@@ -26,6 +26,37 @@ async function eventually(check, description) {
   }
 }
 
+async function withCleanup(verify, cleanup) {
+  const failures = [];
+  try {
+    await verify();
+  } catch (error) {
+    failures.push(error);
+  }
+  try {
+    await cleanup();
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, "Test and cleanup both failed");
+}
+
+test("retains both verification and cleanup failures", async () => {
+  const assertionFailure = new assert.AssertionError({ message: "The fixture state did not match" });
+  const cleanupFailure = Object.assign(new Error("Could not stop the fixture"), { code: "EPERM" });
+  const failVerification = () => { throw assertionFailure; };
+  const failCleanup = () => { throw cleanupFailure; };
+
+  await assert.rejects(withCleanup(failVerification, failCleanup), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors, [assertionFailure, cleanupFailure]);
+    return true;
+  });
+  await assert.rejects(withCleanup(failVerification, () => {}), (error) => error === assertionFailure);
+  await assert.rejects(withCleanup(() => {}, failCleanup), (error) => error === cleanupFailure);
+});
+
 test("the Windows helper isolates jobs, rejects aliases of an active job and recovers after interruption", { timeout: 90_000 }, async () => {
   const helperDir = join(output, "helper");
   const fixtureDir = join(output, "fixture with spaces");
@@ -86,7 +117,7 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     }, `Missing expected state for ${id}: ${predicate}`);
   }
 
-  try {
+  await withCleanup(async () => {
     assert.equal(catalog().size, 0);
     await writeFile(config, JSON.stringify({ fcpPath: "", jobs }));
     const available = catalog();
@@ -127,7 +158,8 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     const workingId = randomUUID();
     const working = helper(["run", "music", music, workingId], "working");
     await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 0);
-    await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 42.9);
+    await snapshot(music, workingId, ({ phase, progressPercent }) =>
+      phase === "running" && Number.isFinite(progressPercent) && Math.abs(progressPercent - 42.9) < 1e-9);
     await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === null);
     await snapshot(music, workingId, (value) => value.phase === "running" && value.progressPercent === 98);
     assert.equal(await working.exit, 0);
@@ -200,7 +232,7 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
       const runId = randomUUID();
       const launched = helper(["run", automaticPhoto.id, photos, runId], mode);
       const active = await snapshot(photos, runId, (value) => value.phase === "running");
-      try {
+      await withCleanup(async () => {
         assert.equal(await launched.exit, code);
         const completed = await state(photos);
         assert.equal(completed.runId, runId);
@@ -208,13 +240,13 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
         assert.equal(completed.failureKind, code === 0 ? null : "fastcopy-result");
         assert.equal(completed.exitCode, null);
         assert.doesNotThrow(() => process.kill(active.processId, 0));
-      } finally {
+      }, () => {
         try {
           process.kill(active.processId);
         } catch (error) {
           if (error.code !== "ESRCH") throw error;
         }
-      }
+      });
     }
 
     // A job removed in FastCopy won't be offered or run through a stale key selection.
@@ -233,14 +265,14 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
       const roamingCatalog = catalog({ APPDATA: roaming });
       assert.deepEqual([...roamingCatalog.values()].map(({ label }) => label), [jobs.photos.jobName]);
     }
-  } finally {
-    for (const { child, exit } of children) {
+  }, async () => {
+    await Promise.all(Array.from(children, async ({ child, exit }) => {
       if (child.exitCode === null && child.signalCode === null) child.kill();
       await exit.catch(() => {});
-    }
+    }));
     const resolvedDirectory = await realpath(activeDirectory);
     if (dirname(resolvedDirectory) === await realpath(output)) {
       await rm(resolvedDirectory, { recursive: true, force: true });
     }
-  }
+  });
 });

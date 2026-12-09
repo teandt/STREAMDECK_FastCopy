@@ -12,7 +12,7 @@
     select, button { min-height: 30px; border: 1px solid #555; border-radius: 4px; padding: 4px 7px; font: inherit; }
     select { flex: 1; min-width: 0; }
     select:focus-visible, button:focus-visible { outline: 2px solid #28d8ed; outline-offset: 2px; }
-    p { margin: 8px 0 0; color: #c2c2c2; line-height: 1.5; }
+    #message { display: block; margin: 8px 0 0; color: #c2c2c2; line-height: 1.5; }
   </style>
   <script src="settings.js" defer></script>
 </head>
@@ -22,6 +22,6 @@
     <select id="job" disabled><option value="">ジョブを選択</option></select>
     <button type="button" id="refresh" disabled>再読み込み</button>
   </div>
-  <p id="message" role="status">Stream Deck に接続中…</p>
+  <output id="message" for="job">Stream Deck に接続中…</output>
 </body>
 </html>

@@ -9,9 +9,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 
 test("the packaged plugin discovers and reloads FastCopy jobs in the inspector through the SDK", { timeout: 45_000 }, async () => {
-  const artifacts = resolve(import.meta.dirname, "..", "artifacts");
+  const project = resolve(import.meta.dirname, "..");
+  const artifacts = join(project, "artifacts");
   const id = "com.musicnas.backup";
   const plugin = join(artifacts, `${id}.sdPlugin`);
+  const { Version: pluginVersion } = JSON.parse(await readFile(join(plugin, "manifest.json"), "utf8"));
+  const { version: npmVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+  assert.equal(pluginVersion, `${npmVersion}.0`, "The Stream Deck and npm versions must agree");
   const fixture = join(artifacts, "test-bin", "fixture with spaces", "fcp.exe");
   const local = await mkdtemp(join(artifacts, "plugin-test-"));
   const installed = join(local, `${id}.sdPlugin`);
@@ -38,7 +42,7 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
   const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
-    plugin: { uuid: id, version: "1.2.1.0" },
+    plugin: { uuid: id, version: pluginVersion },
     devicePixelRatio: 1,
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},
@@ -72,7 +76,7 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     }
     async function waitFor(check, description, from = 0) {
       const deadline = Date.now() + 8_000;
-      while (!messages.slice(from).some(check)) {
+      while (!messages.slice(from).some((message) => check(message))) {
         if (Date.now() >= deadline) assert.fail(description);
         await delay(35);
       }
@@ -96,7 +100,10 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
       return jobId;
     }
 
-    await waitFor((m) => m.event === "registerPlugin" && m.uuid === id, "Plugin did not register");
+    await waitFor((message, ...extraArguments) => {
+      assert.equal(extraArguments.length, 0, "Expected the predicate to receive only the SDK message");
+      return message.event === "registerPlugin" && message.uuid === id;
+    }, "Plugin did not register");
     event("willAppear", "key-one");
     event("willAppear", "key-two");
     event("willAppear", "key-alias", { settings: { jobId: "alias" } });
@@ -134,7 +141,10 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     await waitFor(title("key-three", "成功"), "The new key did not show success");
     await waitFor(image("key-three", "icon/idle.svg"), "The key did not return to idle after success", afterPercent);
     await waitFor(title("key-three", "音楽"), "The job label was not restored after success", afterPercent);
-    assert.equal(messages.filter((m) => m.event === "setTitle" && m.context === "key-two").at(-1).payload.title, "失敗");
+    await waitFor(title("key-alias", "音楽の予備キー"), "The alias did not restore its own label", afterPercent);
+    assert.equal(messages.slice(started).filter(title("key-alias", "処理中 42%")).length, 1,
+      "The alias received duplicate updates for the same progress title");
+    assert.equal(messages.findLast((m) => m.event === "setTitle" && m.context === "key-two")?.payload.title, "失敗");
 
     const jobDirectories = await readdir(join(runtime, "jobs"));
     const logs = await Promise.all(jobDirectories.map((key) => readFile(join(runtime, "jobs", key, "run-log.jsonl"), "utf8")));

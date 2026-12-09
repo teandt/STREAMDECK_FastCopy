@@ -6,7 +6,7 @@ export type ConfiguredJob = { id: string; key: string; label: string; visible?: 
 
 export class JobCatalog {
   private content?: string | null;
-  private entries = new Map<string, ConfiguredJob>();
+  private readonly entries = new Map<string, ConfiguredJob>();
   private readonly configPath: string;
   private readonly helperPath: string;
 

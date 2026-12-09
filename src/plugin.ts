@@ -133,16 +133,20 @@ class FastCopyJobAction extends SingletonAction<KeySettings> {
       : { image: "icon/idle.svg", title: binding.jobId ? "設定を確認" : "未設定" };
   }
 
+  private refreshActiveJobs(now: number): void {
+    this.catalog.refresh();
+    const activeKeys = new Set<string>();
+    for (const { jobId } of this.keys.values()) {
+      const job = this.catalog.get(jobId);
+      if (job) activeKeys.add(job.key);
+    }
+    for (const key of activeKeys) this.controllerFor(key).refresh(now);
+  }
+
   private render(refresh = false): void {
     const now = Date.now();
     if (refresh || now - this.lastPoll >= 1_000) {
-      this.catalog.refresh();
-      const activeKeys = new Set<string>();
-      for (const { jobId } of this.keys.values()) {
-        const job = this.catalog.get(jobId);
-        if (job) activeKeys.add(job.key);
-      }
-      for (const key of activeKeys) this.controllerFor(key).refresh(now);
+      this.refreshActiveJobs(now);
       this.lastPoll = now;
     }
     for (const [id, binding] of this.keys) {
