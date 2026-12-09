@@ -38,7 +38,7 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
   const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
-    plugin: { uuid: id, version: "1.2.0.0" },
+    plugin: { uuid: id, version: "1.2.1.0" },
     devicePixelRatio: 1,
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},

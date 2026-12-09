@@ -6,6 +6,7 @@ using Microsoft.Win32.SafeHandles;
 internal sealed class WindowsJobProcess(
     SafeFileHandle job, SafeFileHandle process, SafeFileHandle thread, SafeFileHandle? output, int pid) : IDisposable
 {
+    private bool waitOnDispose = true;
     public int Pid { get; } = pid;
     public long CreatedFileTime => CreationTime(process);
 
@@ -17,8 +18,7 @@ internal sealed class WindowsJobProcess(
         try
         {
             Ensure(!job.IsInvalid);
-            var limits = new Native.JobLimits { Basic = new() { Flags = 0x2000 } }; // KILL_ON_JOB_CLOSE
-            Ensure(Native.SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<Native.JobLimits>()));
+            SetKillOnClose(job, enabled: true);
 
             var security = new Native.SecurityAttributes
             {
@@ -103,6 +103,18 @@ internal sealed class WindowsJobProcess(
         return unchecked((int)code);
     }
 
+    public void LeaveCompletedProcessOpen()
+    {
+        SetKillOnClose(job, enabled: false);
+        waitOnDispose = false;
+    }
+
+    private static void SetKillOnClose(SafeFileHandle handle, bool enabled)
+    {
+        var limits = new Native.JobLimits { Basic = new() { Flags = enabled ? 0x2000u : 0 } }; // KILL_ON_JOB_CLOSE
+        Ensure(Native.SetInformationJobObject(handle, 9, ref limits, (uint)Marshal.SizeOf<Native.JobLimits>()));
+    }
+
     public static bool MatchesRunningProcess(int pid, long creationTime)
     {
         using var existing = Native.OpenProcess(0x101000, false, pid); // SYNCHRONIZE | QUERY_LIMITED_INFORMATION
@@ -116,7 +128,7 @@ internal sealed class WindowsJobProcess(
     public void Dispose()
     {
         job.Dispose();
-        Native.WaitForSingleObject(process, uint.MaxValue);
+        if (waitOnDispose) Native.WaitForSingleObject(process, uint.MaxValue);
         output?.Dispose();
         thread.Dispose();
         process.Dispose();
