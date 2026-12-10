@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fastCopyExists, fastCopyPath, parseConfig, readConfig, saveFastCopyPath, type SaveError } from "./local-config.ts";
 
 export type ConfiguredJob = { id: string; key: string; label: string; visible?: boolean };
+type CatalogStatus = "unconfigured" | "read-config" | "missing-executable" | "catalog-error" | "ini-unavailable" | "ready";
 
 export class JobCatalog {
   private content?: string | null;
+  private status: CatalogStatus = "unconfigured";
+  private executable = "";
   private readonly entries = new Map<string, ConfiguredJob>();
   private readonly configPath: string;
   private readonly helperPath: string;
@@ -18,26 +21,57 @@ export class JobCatalog {
   refresh(force = false): void {
     let content: string | null = null;
     try {
-      content = readFileSync(this.configPath, "utf8");
+      content = readConfig(this.configPath) ?? null;
     } catch {
-      // Configuration can be added or corrected while Stream Deck is open.
+      this.content = undefined;
+      this.clear("read-config");
+      return;
     }
     if (!force && content === this.content) return;
     this.content = content;
-    this.entries.clear();
+    this.clear("unconfigured");
     if (content === null) return;
+    try {
+      this.executable = fastCopyPath(parseConfig(content));
+    } catch {
+      this.status = "read-config";
+      return;
+    }
+    if (!this.executable) return;
+    if (!fastCopyExists(this.executable)) {
+      this.status = "missing-executable";
+      return;
+    }
 
     // The helper supplies the same registration keys it uses for locking and state.
-    const catalog = spawnSync(this.helperPath, ["catalog"], {
+    this.status = "catalog-error";
+    const catalog = spawnSync(this.helperPath, ["catalog", "--status"], {
       encoding: "utf8", timeout: 2_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
     });
     if (catalog.status !== 0) return;
     try {
-      const jobs: ConfiguredJob[] = JSON.parse(catalog.stdout);
+      const { jobs, iniReadable }: { jobs: ConfiguredJob[]; iniReadable: boolean } = JSON.parse(catalog.stdout);
       for (const job of jobs) this.entries.set(job.id, job);
+      this.status = iniReadable ? "ready" : "ini-unavailable";
     } catch {
       this.entries.clear();
     }
+  }
+
+  private clear(status: CatalogStatus): void {
+    this.entries.clear();
+    this.executable = "";
+    this.status = status;
+  }
+
+  savePath(value: unknown): SaveError | undefined {
+    const error = saveFastCopyPath(this.configPath, value);
+    if (!error) this.refresh(true);
+    return error;
+  }
+
+  get settings(): { fcpPath: string; status: CatalogStatus } {
+    return { fcpPath: this.executable, status: this.status };
   }
 
   get(jobId: string): ConfiguredJob | undefined {

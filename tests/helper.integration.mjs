@@ -139,6 +139,9 @@ test("the Windows helper isolates jobs, rejects aliases of an active job and rec
     assert.equal(await helper(["run", "music", music, randomUUID()]).exit, 1);
     assert.equal((await state(music)).failureKind, "configuration");
     await writeFile(config, JSON.stringify({ fcpPath, jobs }));
+    const previousPath = join(fixtureDir, "previous", "fcp.exe");
+    assert.equal(await helper(["run", "music", music, randomUUID(), previousPath]).exit, 1);
+    assert.equal((await state(music)).failureKind, "configuration");
 
     const failedId = randomUUID();
     assert.equal(await helper(["run", "music", music, failedId], "fail").exit, 1);
