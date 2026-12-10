@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, cp, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,31 +15,32 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
   const plugin = join(artifacts, `${id}.sdPlugin`);
   const { Version: pluginVersion } = JSON.parse(await readFile(join(plugin, "manifest.json"), "utf8"));
   const { version: npmVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+  const lockfile = JSON.parse(await readFile(join(project, "package-lock.json"), "utf8"));
   assert.equal(pluginVersion, `${npmVersion}.0`, "The Stream Deck and npm versions must agree");
+  assert.equal(lockfile.version, npmVersion, "The lockfile version must match the npm version");
+  assert.equal(lockfile.packages[""].version, npmVersion, "The lockfile root package must match the npm version");
   const fixture = join(artifacts, "test-bin", "fixture with spaces", "fcp.exe");
   const local = await mkdtemp(join(artifacts, "plugin-test-"));
   const installed = join(local, `${id}.sdPlugin`);
   await cp(plugin, installed, { recursive: true });
-  const fastCopyDirectory = join(local, "FastCopy");
+  const fastCopyDirectory = join(local, "FastCopy 検証");
   await cp(dirname(fixture), fastCopyDirectory, { recursive: true });
   const runtime = join(local, "MusicNasBackup");
-  await mkdir(runtime);
+  const configPath = join(runtime, "config.json");
+  const executable = join(fastCopyDirectory, "fcp.exe");
   const testJobPrefix = `Test ${randomUUID()} `;
   const musicName = testJobPrefix + "musicのNASバックアップ";
   const photoName = testJobPrefix + "写真 コピー";
   const iniPath = join(fastCopyDirectory, "FastCopy2.ini");
-  await writeFile(iniPath, `[job_0]\r\ntitle="${musicName}"\r\n[job_1]\r\ntitle="${photoName}"\r\n`);
-  await writeFile(join(runtime, "config.json"), JSON.stringify({
-    fcpPath: join(fastCopyDirectory, "fcp.exe"),
-    jobs: {
-      music: { jobName: musicName, label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
-      alias: { jobName: musicName, label: "音楽の予備キー" },
-    },
-  }));
+  const registeredJobs = `[job_0]\r\ntitle="${musicName}"\r\n[job_1]\r\ntitle="${photoName}"\r\n`;
+  await writeFile(iniPath, registeredJobs);
+  const jobs = {
+    music: { jobName: musicName, label: "音楽", progressPattern: "^whole (?<percent>.+)$" },
+    alias: { jobName: musicName, label: "音楽の予備キー" },
+  };
 
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");
-  const connection = once(server, "connection");
   const info = JSON.stringify({
     application: { version: "7.6.1", platform: "windows", platformVersion: "10", language: "ja" },
     plugin: { uuid: id, version: pluginVersion },
@@ -47,27 +48,38 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     devices: [{ id: "test-device", name: "Test Stream Deck", type: 0, size: { columns: 5, rows: 3 } }],
     colors: {},
   });
-  const child = spawn(process.execPath, [
-    "bin/plugin.cjs", "-port", String(server.address().port), "-pluginUUID", id,
-    "-registerEvent", "registerPlugin", "-info", info,
-  ], {
-    cwd: installed,
-    env: {
-      ...process.env, LOCALAPPDATA: local,
-      BACKUP_FIXTURE_MODE: "working", BACKUP_FIXTURE_JOB_PREFIX: testJobPrefix,
-    },
-    stdio: ["ignore", "ignore", "inherit"],
-    windowsHide: true,
-  });
-  const exited = once(child, "exit");
+  const messages = [];
+  let child;
+  let exited;
   let socket;
-  try {
+  async function startPlugin() {
+    const connection = once(server, "connection");
+    child = spawn(process.execPath, [
+      "bin/plugin.cjs", "-port", String(server.address().port), "-pluginUUID", id,
+      "-registerEvent", "registerPlugin", "-info", info,
+    ], {
+      cwd: installed,
+      env: {
+        ...process.env, LOCALAPPDATA: local,
+        BACKUP_FIXTURE_MODE: "working", BACKUP_FIXTURE_JOB_PREFIX: testJobPrefix,
+      },
+      stdio: ["ignore", "ignore", "inherit"],
+      windowsHide: true,
+    });
+    exited = once(child, "exit");
     [socket] = await Promise.race([
       connection,
       exited.then(([code]) => assert.fail(`Plugin exited before registration with code ${code}`)),
     ]);
-    const messages = [];
     socket.on("message", (raw) => messages.push(JSON.parse(raw.toString())));
+  }
+  async function stopPlugin() {
+    socket?.terminate();
+    if (child?.exitCode === null && child.signalCode === null) child.kill();
+    await exited;
+  }
+  try {
+    await startPlugin();
     function event(name, context, payload = {}) {
       socket.send(JSON.stringify({
         event: name, context, action: `${id}.run`, device: "test-device",
@@ -83,12 +95,17 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     }
     const title = (key, value) => (m) => m.event === "setTitle" && m.context === key && m.payload.title === value;
     const image = (key, value) => (m) => m.event === "setImage" && m.context === key && m.payload.image === value;
+    const catalogMessage = (key) => (m) => m.event === "sendToPropertyInspector" && m.context === key && m.payload.type === "jobs";
+    async function inspectorRequest(key, request, expected) {
+      const from = messages.length;
+      event("sendToPlugin", key, request);
+      const matches = (message) => catalogMessage(key)(message) && expected(message.payload);
+      await waitFor(matches, `The inspector did not receive the expected ${request.type} result`, from);
+      return messages.slice(from).find(matches).payload;
+    }
     async function selectJob(key, label) {
       event("propertyInspectorDidAppear", key);
-      event("sendToPlugin", key, { type: "listJobs" });
-      const catalogMessage = (m) => m.event === "sendToPropertyInspector" && m.context === key && m.payload.type === "jobs";
-      await waitFor(catalogMessage, "The inspector did not receive a job list");
-      const options = messages.find(catalogMessage).payload.jobs;
+      const { jobs: options } = await inspectorRequest(key, { type: "listJobs" }, (payload) => payload.status === "ready");
       assert.deepEqual(options.map((job) => job.label), ["音楽", "音楽の予備キー", photoName]);
       const jobId = options.find((job) => job.label === label)?.id;
       assert.ok(jobId);
@@ -111,6 +128,66 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     event("keyDown", "key-one");
     await waitFor(title("key-one", "失敗"), "Unassigned key did not report failure");
     await assert.rejects(readdir(join(runtime, "jobs")), { code: "ENOENT" });
+
+    event("propertyInspectorDidAppear", "key-one");
+    const fresh = await inspectorRequest("key-one", { type: "listJobs" }, (p) => p.status === "unconfigured");
+    assert.equal(fresh.fcpPath, "");
+    assert.deepEqual(fresh.jobs, []);
+    await inspectorRequest("key-one", { type: "savePath", fcpPath: "fcp.exe" },
+      (p) => p.saveResult === "invalid-path");
+    await inspectorRequest("key-one", { type: "savePath", fcpPath: join(local, "fcp.exe") },
+      (p) => p.saveResult === "missing-executable");
+    await assert.rejects(readFile(configPath), { code: "ENOENT" });
+
+    const created = await inspectorRequest("key-one", { type: "savePath", fcpPath: `"${executable}"` },
+      (p) => p.saveResult === "saved");
+    assert.equal(created.fcpPath, executable);
+    assert.deepEqual(created.jobs.map(({ label }) => label), [musicName, photoName]);
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { fcpPath: executable });
+    await rename(iniPath, join(fastCopyDirectory, "fixture.ini"));
+    const unreadable = await inspectorRequest("key-one", { type: "listJobs" }, (p) => p.status === "ini-unavailable");
+    assert.deepEqual(unreadable.jobs, []);
+    await writeFile(iniPath, "");
+    const empty = await inspectorRequest("key-one", { type: "listJobs" }, (p) => p.status === "ready" && !p.jobs.length);
+    assert.equal(empty.fcpPath, executable);
+    await writeFile(iniPath, registeredJobs);
+
+    await stopPlugin();
+    messages.length = 0;
+    await startPlugin();
+    await waitFor((m) => m.event === "registerPlugin", "Plugin did not register after restarting");
+    event("willAppear", "key-one");
+    event("willAppear", "key-two");
+    event("willAppear", "key-alias", { settings: { jobId: "alias" } });
+    event("propertyInspectorDidAppear", "key-one");
+    const restored = await inspectorRequest("key-one", { type: "listJobs" }, (p) => p.fcpPath === executable && p.status === "ready");
+    assert.deepEqual(restored.jobs.map(({ label }) => label), [musicName, photoName]);
+    event("propertyInspectorDidDisappear", "key-one");
+
+    // Exercise an update with legacy overrides and an already bound key.
+    event("propertyInspectorDidAppear", "key-alias");
+    const malformed = `{ "fcpPath":`;
+    await writeFile(configPath, malformed);
+    await inspectorRequest("key-alias", { type: "savePath", fcpPath: executable }, (p) => p.saveResult === "read-config");
+    assert.equal(await readFile(configPath, "utf8"), malformed);
+    const legacyPath = join(fastCopyDirectory, "FCP.EXE");
+    const previous = { FcpPath: legacyPath, jobs };
+    await writeFile(configPath, JSON.stringify(previous));
+    await inspectorRequest("key-alias", { type: "listJobs" }, (p) => p.fcpPath === legacyPath && p.jobId === "alias");
+    await chmod(configPath, 0o444);
+    try {
+      await inspectorRequest("key-alias", { type: "savePath", fcpPath: executable }, (p) => p.saveResult === "write-config");
+      assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), previous);
+      assert.deepEqual(await readdir(runtime), ["config.json"]);
+    } finally {
+      await chmod(configPath, 0o666);
+    }
+    const updated = await inspectorRequest("key-alias", { type: "savePath", fcpPath: executable }, (p) => p.saveResult === "saved");
+    assert.equal(updated.jobId, "alias");
+    assert.equal(updated.fcpPath, executable);
+    assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { fcpPath: executable, jobs });
+    event("propertyInspectorDidDisappear", "key-alias");
+
     assert.equal(await selectJob("key-one", "音楽"), "music");
     const photoId = await selectJob("key-two", photoName);
     assert.match(photoId, /^fastcopy:[a-f0-9]{64}$/);
@@ -151,10 +228,8 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     const completed = logs.flatMap((log) => log.trim().split(/\r?\n/).map(JSON.parse));
     assert.deepEqual(completed.map(({ jobId, exitCode }) => [jobId, exitCode]).sort(), [[photoId, 52], ["music", 0]]);
   } finally {
-    socket?.terminate();
+    await stopPlugin();
     await new Promise((done) => server.close(done));
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
     const resolvedDirectory = await realpath(local);
     if (dirname(resolvedDirectory) === await realpath(artifacts)) {
       await rm(resolvedDirectory, { recursive: true, force: true });

@@ -8,6 +8,7 @@ import streamDeck, {
 } from "@elgato/streamdeck";
 import { BackupController, type Snapshot } from "./backup-controller.ts";
 import { JobCatalog, type ConfiguredJob } from "./job-catalog.ts";
+import type { SaveError } from "./local-config.ts";
 
 const runtimePath = join(process.env.LOCALAPPDATA ?? "", "MusicNasBackup");
 const helperPath = join(__dirname, "helper", "MusicNasBackup.Helper.exe");
@@ -35,6 +36,7 @@ function invokeHelper(...arguments_: string[]): Promise<number> {
 
 type KeySettings = { jobId?: string };
 type KeyBinding = { key: KeyDownEvent<KeySettings>["action"]; jobId: string; selectionFailed: boolean };
+type InspectorRequest = { type?: string; jobId?: string; fcpPath?: string };
 
 @action({ UUID: "com.musicnas.backup.run" })
 class FastCopyJobAction extends SingletonAction<KeySettings> {
@@ -81,11 +83,17 @@ class FastCopyJobAction extends SingletonAction<KeySettings> {
     await this.sendJobs(event.action);
   }
 
-  override async onSendToPlugin(event: SendToPluginEvent<{ type?: string; jobId?: string }, KeySettings>): Promise<void> {
-    const { type, jobId } = event.payload ?? {};
-    if (type !== "listJobs" && type !== "selectJob") return;
-    this.catalog.refresh(type === "listJobs");
+  override async onSendToPlugin(event: SendToPluginEvent<InspectorRequest, KeySettings>): Promise<void> {
+    const { type, jobId, fcpPath } = event.payload ?? {};
+    if (type !== "listJobs" && type !== "selectJob" && type !== "savePath") return;
     try {
+      if (type === "savePath") {
+        const result = this.catalog.savePath(fcpPath) ?? "saved";
+        if (result === "saved") this.render(true);
+        await this.sendJobs(event.action, result);
+        return;
+      }
+      this.catalog.refresh(type === "listJobs");
       if (type === "selectJob" && typeof jobId === "string" && (jobId === "" || this.catalog.get(jobId))) {
         await event.action.setSettings(jobId ? { jobId } : {});
         this.updateSelection(event.action.id, jobId);
@@ -96,11 +104,13 @@ class FastCopyJobAction extends SingletonAction<KeySettings> {
     }
   }
 
-  private async sendJobs(action: SendToPluginEvent<null, KeySettings>["action"]): Promise<void> {
+  private async sendJobs(action: SendToPluginEvent<null, KeySettings>["action"], saveResult?: SaveError | "saved"): Promise<void> {
     const binding = this.keys.get(action.id);
     const current = binding?.jobId ?? (await action.getSettings()).jobId ?? "";
     if (streamDeck.ui.action?.id === action.id) {
-      await streamDeck.ui.sendToPropertyInspector({ type: "jobs", jobs: this.catalog.options(current), jobId: current });
+      await streamDeck.ui.sendToPropertyInspector({
+        type: "jobs", jobs: this.catalog.options(current), jobId: current, ...this.catalog.settings, saveResult,
+      });
     }
   }
 
@@ -118,7 +128,7 @@ class FastCopyJobAction extends SingletonAction<KeySettings> {
       controller = new BackupController({
         read: () => readSnapshot(key),
         createId: randomUUID,
-        run: (jobId, runId) => invokeHelper("run", jobId, key, runId),
+        run: (jobId, runId) => invokeHelper("run", jobId, key, runId, this.catalog.settings.fcpPath),
         recover: () => invokeHelper("recover", key),
         log: (failureKind, runId) => streamDeck.logger.warn(JSON.stringify({ jobKey: key, runId, failureKind })),
       });

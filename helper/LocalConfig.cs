@@ -18,25 +18,28 @@ internal sealed record LocalConfig(string? FcpPath, Dictionary<string, Configure
     public static LocalConfig? Read(string directory) =>
         StateStore.ReadJson<LocalConfig>(Path.Combine(directory, "config.json"));
 
-    public ConfiguredJob? FindJob(string id) => ReadCatalog().FirstOrDefault(entry => entry.Id == id)?.Job;
+    public ConfiguredJob? FindJob(string id) => ReadCatalog(out _).FirstOrDefault(entry => entry.Id == id)?.Job;
 
-    public void PrintCatalog()
+    public void PrintCatalog(bool includeStatus)
     {
-        var catalog = ReadCatalog().Select(entry => new
+        var jobs = ReadCatalog(out bool iniReadable).Select(entry => new
         {
             entry.Id,
             entry.Job.Key,
             Label = entry.Job.DisplayLabel,
             entry.Visible,
         });
-        Console.WriteLine(JsonSerializer.Serialize(catalog, StateStore.Json));
+        Console.WriteLine(includeStatus
+            ? JsonSerializer.Serialize(new { jobs, iniReadable }, StateStore.Json)
+            : JsonSerializer.Serialize(jobs, StateStore.Json));
     }
 
-    private List<CatalogEntry> ReadCatalog()
+    private List<CatalogEntry> ReadCatalog(out bool iniReadable)
     {
         var configured = (Jobs ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry.Key) && entry.Value is { IsValid: true })
             .Select(entry => new CatalogEntry(entry.Key, entry.Value!)).ToArray();
         var titles = FastCopySettings.ReadJobNames(FcpPath);
+        iniReadable = titles is not null;
         if (titles is null) return configured.ToList();
 
         var registered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

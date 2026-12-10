@@ -9,14 +9,26 @@
     body { margin: 14px 12px; color: #e8e8e8; background: #262626; }
     label { display: block; margin-bottom: 6px; font-weight: 600; }
     .row { display: flex; gap: 8px; }
-    select, button { min-height: 30px; border: 1px solid #555; border-radius: 4px; padding: 4px 7px; font: inherit; }
-    select { flex: 1; min-width: 0; }
-    select:focus-visible, button:focus-visible { outline: 2px solid #28d8ed; outline-offset: 2px; }
-    #message { display: block; margin: 8px 0 0; color: #c2c2c2; line-height: 1.5; }
+    .settings { margin-bottom: 16px; }
+    select, button, input[type="text"] { min-height: 30px; border: 1px solid #555; border-radius: 4px; padding: 4px 7px; font: inherit; }
+    select, input[type="text"] { flex: 1; min-width: 0; }
+    :is(select, button, input):focus-visible { outline: 2px solid #28d8ed; outline-offset: 2px; }
+    output { display: block; margin: 8px 0 0; color: #c2c2c2; line-height: 1.5; }
+    output:empty { margin: 0; }
   </style>
   <script src="settings.js" defer></script>
 </head>
 <body>
+  <div class="settings">
+    <label for="fcp-path">FastCopy 実行ファイル（全キー共通）</label>
+    <form class="row" id="path-form">
+      <input type="text" id="fcp-path" spellcheck="false" autocomplete="off" placeholder="fcp.exe の絶対パス" disabled>
+      <input type="file" id="fcp-file" aria-label="FastCopy 実行ファイル" accept=".exe" hidden>
+      <button type="button" id="browse" aria-label="FastCopy 実行ファイルを参照…" disabled>参照…</button>
+      <button type="submit" id="save" disabled>保存</button>
+    </form>
+    <output id="path-message" for="fcp-path"></output>
+  </div>
   <label for="job">FastCopy ジョブ</label>
   <div class="row">
     <select id="job" disabled><option value="">ジョブを選択</option></select>

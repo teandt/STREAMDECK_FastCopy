@@ -13,23 +13,25 @@ internal static class Program
             string? localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
             if (string.IsNullOrEmpty(localAppData) || !Path.IsPathFullyQualified(localAppData)) return 1;
             string directory = Path.Combine(localAppData, "MusicNasBackup");
-            if (args is ["catalog"])
+            if (args is ["catalog"] or ["catalog", "--status"])
             {
-                (LocalConfig.Read(directory) ?? new LocalConfig(null, null)).PrintCatalog();
+                (LocalConfig.Read(directory) ?? new LocalConfig(null, null)).PrintCatalog(args.Length == 2);
                 return 0;
             }
 
             if (args is ["recover", var recoveryKey] && IsJobKey(recoveryKey))
                 return WithJobLock(directory, recoveryKey, null);
 
-            if (args is not ["run", var jobId, var key, var runText] || !IsJobKey(key)
+            if (args is not ["run", var jobId, var key, var runText, ..] || args.Length > 5 || !IsJobKey(key)
                 || !Guid.TryParse(runText, out var runId)) return 64;
 
             var config = LocalConfig.Read(directory);
-            var job = config?.FindJob(jobId);
-            // A config edit after key-down must never start a different registration.
+            // A config edit after key-down must never start a different executable or registration.
+            if (config is null
+                || (args.Length == 5 && !string.Equals(config.FcpPath, args[4], StringComparison.Ordinal))) return 1;
+            var job = config.FindJob(jobId);
             if (job is null || job.Key != key) return 1;
-            return WithJobLock(directory, key, (store) => Run(store, runId, jobId, config!.FcpPath, job));
+            return WithJobLock(directory, key, (store) => Run(store, runId, jobId, config.FcpPath, job));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
             or Win32Exception or InvalidOperationException or ArgumentException)
