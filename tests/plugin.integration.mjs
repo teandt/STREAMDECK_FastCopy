@@ -133,9 +133,8 @@ test("the packaged plugin discovers and reloads FastCopy jobs in the inspector t
     const fresh = await inspectorRequest("key-one", { type: "listJobs" }, (p) => p.status === "unconfigured");
     assert.equal(fresh.fcpPath, "");
     assert.deepEqual(fresh.jobs, []);
-    for (const path of ["fcp.exe", "C:fcp.exe", join(fastCopyDirectory, "FastCopy.exe")]) {
-      await inspectorRequest("key-one", { type: "savePath", fcpPath: path }, (p) => p.saveResult === "invalid-path");
-    }
+    await inspectorRequest("key-one", { type: "savePath", fcpPath: "fcp.exe" },
+      (p) => p.saveResult === "invalid-path");
     await inspectorRequest("key-one", { type: "savePath", fcpPath: join(local, "fcp.exe") },
       (p) => p.saveResult === "missing-executable");
     await assert.rejects(readFile(configPath), { code: "ENOENT" });

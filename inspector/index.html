@@ -23,8 +23,8 @@
     <label for="fcp-path">FastCopy 実行ファイル（全キー共通）</label>
     <form class="row" id="path-form">
       <input type="text" id="fcp-path" spellcheck="false" autocomplete="off" placeholder="fcp.exe の絶対パス" disabled>
-      <input type="file" id="fcp-file" accept=".exe" hidden>
-      <button type="button" id="browse" disabled>参照…</button>
+      <input type="file" id="fcp-file" aria-label="FastCopy 実行ファイル" accept=".exe" hidden>
+      <button type="button" id="browse" aria-label="FastCopy 実行ファイルを参照…" disabled>参照…</button>
       <button type="submit" id="save" disabled>保存</button>
     </form>
     <output id="path-message" for="fcp-path"></output>

@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
+test("the FastCopy file input and browse button have descriptive labels", () => {
+  const html = readFileSync(new URL("../inspector/index.html", import.meta.url), "utf8");
+  assert.match(html, /<input\b[^>]*\bid="fcp-file"[^>]*\baria-label="FastCopy 実行ファイル"/);
+  assert.match(html, /<button\b[^>]*\bid="browse"[^>]*\baria-label="FastCopy 実行ファイルを参照…"/);
+});
+
 test("the inspector sends requests under its registration UUID and accepts the action's reply", () => {
   const inspectorId = "inspector-registration";
   const actionContext = "assigned-key-instance";
