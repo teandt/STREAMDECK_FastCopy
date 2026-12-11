@@ -8,17 +8,25 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 
-test("the packaged plugin discovers and reloads FastCopy jobs in the inspector through the SDK", { timeout: 45_000 }, async () => {
-  const project = resolve(import.meta.dirname, "..");
-  const artifacts = join(project, "artifacts");
-  const id = "com.musicnas.backup";
-  const plugin = join(artifacts, `${id}.sdPlugin`);
-  const { Version: pluginVersion } = JSON.parse(await readFile(join(plugin, "manifest.json"), "utf8"));
-  const { version: npmVersion } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
+const project = resolve(import.meta.dirname, "..");
+const artifacts = join(project, "artifacts");
+const id = "com.musicnas.backup";
+const plugin = join(artifacts, `${id}.sdPlugin`);
+
+test("the built manifest derives the release version from package.json", async () => {
+  const template = JSON.parse(await readFile(join(project, "manifest.template.json"), "utf8"));
+  const { Version, ...metadata } = JSON.parse(await readFile(join(plugin, "manifest.json"), "utf8"));
+  const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
   const lockfile = JSON.parse(await readFile(join(project, "package-lock.json"), "utf8"));
-  assert.equal(pluginVersion, `${npmVersion}.0`, "The Stream Deck and npm versions must agree");
-  assert.equal(lockfile.version, npmVersion, "The lockfile version must match the npm version");
-  assert.equal(lockfile.packages[""].version, npmVersion, "The lockfile root package must match the npm version");
+
+  assert.deepEqual(metadata, template, "The template must supply the manifest metadata without a version");
+  assert.equal(Version, `${version}.0`, "The Stream Deck and npm versions must agree");
+  assert.equal(lockfile.version, version, "The lockfile version must match the npm version");
+  assert.equal(lockfile.packages[""].version, version, "The lockfile root package must match the npm version");
+});
+
+test("the packaged plugin discovers and reloads FastCopy jobs in the inspector through the SDK", { timeout: 45_000 }, async () => {
+  const { Version: pluginVersion } = JSON.parse(await readFile(join(plugin, "manifest.json"), "utf8"));
   const fixture = join(artifacts, "test-bin", "fixture with spaces", "fcp.exe");
   const local = await mkdtemp(join(artifacts, "plugin-test-"));
   const installed = join(local, `${id}.sdPlugin`);
