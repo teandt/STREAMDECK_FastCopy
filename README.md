@@ -15,7 +15,7 @@ FastCopy に登録したジョブが、Stream Deck のキー設定に自動で�
 | Windows と Stream Deck | Windows x64 で、Stream Deck デスクトップアプリ 7.1 以降を使用します。 [Elgato のダウンロード](https://www.elgato.com/us/en/s/downloads?product=Stream+Deck) |
 | .NET 10 Runtime | Microsoft のページで「.NET Runtime 10.0」の Windows x64 インストーラーを選びます。PowerShell の `dotnet --list-runtimes` に `Microsoft.NETCore.App 10.0.x` があれば、.NET 10 ランタイムは導入済みです。 [Microsoft のダウンロード](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) |
 | FastCopy | `FastCopy.exe` と、コマンドライン実行用の `fcp.exe` が入っている構成を用意します。 [FastCopy のダウンロード](https://fastcopy.jp/) |
-| プラグイン | キー設定で実行ファイルのパスを保存できる v1.3.0.0 の `com.musicnas.backup.streamDeckPlugin` を用意します。リポジトリから作成する場合は [ビルド手順](#ビルドとテスト) を参照してください。 |
+| プラグイン | 最新版の `com.musicnas.backup.streamDeckPlugin` を用意します。リポジトリから作成する場合は [配布パッケージの作成手順](#配布パッケージの作成) を参照してください。 |
 
 ### 2. FastCopy でジョブを登録する
 
@@ -42,13 +42,13 @@ FastCopy に登録したジョブが、Stream Deck のキー設定に自動で�
 
 ### v1.1 系・v1.2 系からの更新
 
-既存の `config.json` を残したまま v1.3.0.0 をインストールします。現在のパスがキー設定に表示され、キーの割り当て、表示名、進捗設定を引き継ぎます。
+既存の `config.json` を残したまま最新版をインストールします。現在のパスがキー設定に表示され、キーの割り当て、表示名、進捗設定を引き継ぎます。
 
 ### v1.0.0.0 からの移行
 
 1. 旧版のジョブが完了したことを確認し、既存の `config.json` を別名でバックアップします。
 2. 既存の `fcpPath` を維持します。旧版で設定していた `progressPattern` を引き継ぐ場合は、[ジョブごとの表示設定](#ジョブごとの表示設定) に従って設定します。
-3. v1.3.0.0 のパッケージを開いて更新します。既存のキーを選択し、**FastCopy ジョブ**から実行するジョブを選びます。
+3. 最新版のパッケージを開いて更新します。既存のキーを選択し、**FastCopy ジョブ**から実行するジョブを選びます。
 
 ### うまくいかないとき
 
@@ -57,7 +57,7 @@ FastCopy に登録したジョブが、Stream Deck のキー設定に自動で�
 | アクション一覧に表示されない | Stream Deck のバージョンと、プラグインのインストールが完了したかを確認します。 |
 | 設定画面にジョブが出ない | キー設定の **FastCopy 実行ファイル** が、ジョブを登録した FastCopy の `fcp.exe` を指しているか確認します。同じ Windows ユーザーで FastCopy のジョブを登録してから、キー設定の **再読み込み**を押します。 |
 | 既存の設定ファイルを読み込めない | `%LOCALAPPDATA%\MusicNasBackup\config.json` のアクセス権と JSON の内容を確認します。設定を作り直す場合はファイルを別名に変更し、キー設定で実行ファイルのパスを保存します。 |
-| ジョブを選ぶと「応答がありません」と出る | v1.1.0.0 を使用中の場合は v1.3.0.0 に更新し、ジョブを選び直します。既存の `config.json` を引き継げます。 |
+| ジョブを選ぶと「応答がありません」と出る | v1.1.0.0 を使用中の場合は最新版に更新し、ジョブを選び直します。既存の `config.json` を引き継げます。 |
 | キーに「未設定」または「設定を確認」と出る | キー設定で対象ジョブを選び直します。設定ファイルのジョブ ID を変更した場合にも再選択が必要です。 |
 | キーを押すと失敗する | キー設定で指定した `fcp.exe` が存在すること、.NET 10 Runtime が導入済みであること、割り当てたジョブが FastCopy に登録されていることを確認します。NAS のジョブではコピー先への書き込み権限も確認します。 |
 | キーの画像またはタイトルが切り替わらない | キーのカスタム画像とタイトルをリセットし、アクションの既定値を使います。 [Elgato のキー表示仕様](https://docs.elgato.com/streamdeck/sdk/guides/keys/) |
@@ -105,10 +105,25 @@ npm test
 npm run test:helper
 npm run build
 npm run test:plugin
-New-Item -ItemType Directory -Force .\artifacts\v1.3.0 | Out-Null
-npx --package @elgato/cli streamdeck pack .\artifacts\com.musicnas.backup.sdPlugin --output .\artifacts\v1.3.0
 ```
 
 `npm run build` は `artifacts/com.musicnas.backup.sdPlugin/` にアプリとSVGをまとめます。Stream Deck の設定画面が要求するプラグインアイコンのPNG（256 px・512 px）は `icon/idle.svg` から生成します。[Elgatoのプラグインアイコン仕様](https://docs.elgato.com/streamdeck/sdk/references/manifest/#icon)
 
 任意の場所に配置した .NET SDK を使う場合は、`MUSIC_NAS_DOTNET` にその `dotnet.exe` の絶対パスを指定できます。ヘルパーのテストは模擬 `fcp.exe` と専用の一時設定で実行します。プラグインの結合テストは、その模擬実行ファイルとビルド済みのプラグインを使用します。
+
+## 配布パッケージの作成
+
+`npm ci` の実行後に `npm run package` を実行すると、プラグインがビルドされ、Elgato CLI が `artifacts/v<バージョン>/com.musicnas.backup.streamDeckPlugin` を作成します。ビルドは `manifest.template.json` と `package.json` の `version` から配布用の `manifest.json` を生成します。たとえば `1.2.3` の場合、Stream Deck 用のバージョンは `1.2.3.0`、出力先は `artifacts/v1.2.3/` です。[Elgato のマニフェスト仕様](https://docs.elgato.com/streamdeck/sdk/references/manifest/#manifest)
+
+新しいリリースを作るときは、先に `npm version patch --no-git-tag-version` を実行し、`package.json` と `package-lock.json` をまとめて更新します。変更内容に応じて `patch` を `minor`、`major`、または `1.2.3` のようなバージョン番号に置き換えられます。[npm version の仕様](https://docs.npmjs.com/cli/version/)
+
+## GitHub Releases への公開
+
+ワークフローを含むコミットに `v1.3.0` のような `vMAJOR.MINOR.PATCH` 形式のタグを付け、GitHub へ push します。
+
+```powershell
+git tag -a v1.3.0 -m "Release v1.3.0"
+git push STREAM-DECK_FastCopy_Plugin refs/tags/v1.3.0
+```
+
+GitHub Actions はタグの番号をビルド環境の `package.json` と `package-lock.json` に反映します。テストとパッケージ作成が完了すると、同じタグの GitHub Release に `com.musicnas.backup.streamDeckPlugin` が追加されます。`v1.3.0` の場合、収録される Stream Deck マニフェストの番号は `1.3.0.0` です。
