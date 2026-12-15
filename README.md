@@ -95,6 +95,9 @@ Test-Path -LiteralPath $fastCopySettings.fcpPath -PathType Leaf
 
 使用する FastCopy の標準出力から、検証用ジョブでジョブ全体の進捗を取得できることを確認した場合は、該当ジョブの `progressPattern` に .NET 正規表現を設定します。進捗率の名前付きグループ `percent`、または同じ単位の処理済み量と総量を示す `processed` と `total` を使用できます。数値の小数点はピリオドです。値が無効になった場合や有効な値を5秒間取得できない場合は経過時間を表示します。
 
+動作例とかはこちらにメモしたのでこっちを参照  
+[STREAM DECKプラグイン](https://blog.teandt.net/posts/2026/12/20261211-231703/#stream-deck%E3%83%97%E3%83%A9%E3%82%B0%E3%82%A4%E3%83%B3 "STREAM DECKプラグイン")
+
 ## ビルドとテスト
 
 Windows x64 上で Node.js 24、npm、.NET 10 SDK を使用します。
